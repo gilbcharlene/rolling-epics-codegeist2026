@@ -1,7 +1,7 @@
 import { planApply, type DecisionRequest } from '../core/apply';
 import { cartRow, requestFor, reviewWindow, type Choice } from '../core/cartview';
 import { epicName, formatDay, isoOfDay, nextPeriod, periodLabel, periodRange } from '../core/period';
-import { hasMilestone, periodRecord, startSeries, type PeriodRecord, type RollingConfig, type SeriesRecord } from '../core/record';
+import { hasMilestone, periodRecord, startSeries, type PeriodRecord, type PlanOp, type RollingConfig, type SeriesRecord } from '../core/record';
 import { problemText, readSetup, repeatsOptions, type SetupForm } from '../core/setup';
 import type { IssueKey } from '../core/types';
 import type { ApplyResultView, MakeRollingResult, PanelView, SetupInfo } from '../shared/views';
@@ -18,7 +18,7 @@ export type UiDeps = {
 
 type Located = { readonly series: StoredSeries; readonly period: PeriodRecord };
 
-const locate = async (store: StorePort, epic: IssueKey): Promise<Located | null> => {
+export const locate = async (store: StorePort, epic: IssueKey): Promise<Located | null> => {
   const id = await store.seriesForEpic(epic);
   const series = id === null ? null : await store.load(id);
   const period = series?.record.periods.find((each) => each.epic === epic);
@@ -28,7 +28,7 @@ const locate = async (store: StorePort, epic: IssueKey): Promise<Located | null>
 const nameOf = (record: SeriesRecord, period: PeriodRecord): string =>
   epicName(record.config.pattern, record.config.baseName, periodLabel(record.config.series.cadence, period.period));
 
-const cadenceText = (config: RollingConfig): string => {
+export const cadenceText = (config: RollingConfig): string => {
   const { cadence } = config.series;
   if (cadence.kind !== 'custom') {
     return repeatsOptions.find((option) => option.value === cadence.kind)?.label ?? '';
@@ -36,7 +36,7 @@ const cadenceText = (config: RollingConfig): string => {
   return `Every ${String(cadence.every)} ${cadence.unit}${cadence.every === 1 ? '' : 's'}`;
 };
 
-const messageOf = (error: unknown): string => {
+export const messageOf = (error: unknown): string => {
   if (error instanceof RateLimitedError) {
     return 'Jira is busy. Try again in a minute.';
   }
@@ -140,7 +140,12 @@ export const panelView = async (deps: UiDeps, epic: IssueKey, siteUrl: string): 
 
 export type ChoiceRequest = { readonly key: string; readonly choice: Choice };
 
-export const applyChoices = async (deps: UiDeps, epic: IssueKey, approver: string, choices: readonly ChoiceRequest[]): Promise<ApplyResultView> => {
+export type ChoicePlan =
+  | { readonly kind: 'planned'; readonly series: StoredSeries; readonly ops: readonly PlanOp[]; readonly requests: readonly DecisionRequest[] }
+  | { readonly kind: 'rejected'; readonly problems: { key: string; problem: string }[] }
+  | { readonly kind: 'failed'; readonly message: string };
+
+export const planChoices = async (deps: UiDeps, epic: IssueKey, approver: string, choices: readonly ChoiceRequest[]): Promise<ChoicePlan> => {
   const located = await locate(deps.store, epic);
   if (located === null || located.period.cart === null) {
     return { kind: 'failed', message: 'This epic has no Weeding Cart.' };
@@ -163,30 +168,38 @@ export const applyChoices = async (deps: UiDeps, epic: IssueKey, approver: strin
   }
   const { record } = series;
   const next = nextOf(record, period);
-  const today = todayIn(series.timeZone, deps.now);
   const plan = planApply({
     cadence: record.config.series.cadence,
     period,
     next: next === undefined ? null : { period: next.period, name: nameOf(record, next) },
     approver,
-    today,
+    today: todayIn(series.timeZone, deps.now),
     requests,
   });
   if (plan.kind === 'rejected') {
     return { kind: 'rejected', problems: plan.problems.map((each) => ({ key: each.key, problem: each.problem })) };
   }
+  return { kind: 'planned', series, ops: plan.ops, requests };
+};
+
+export const runChoicePlan = async (deps: UiDeps, series: StoredSeries, ops: readonly PlanOp[], count: number): Promise<ApplyResultView> => {
   try {
     const result = await executePlan(
-      { jira: deps.jira, store: deps.store, todayIso: isoOfDay(today), journal: `apply:${series.id}`, notice: false },
+      { jira: deps.jira, store: deps.store, todayIso: isoOfDay(todayIn(series.timeZone, deps.now)), journal: `apply:${series.id}`, notice: false },
       series,
-      plan.ops,
+      ops,
     );
     if (result.kind === 'failed') {
       return { kind: 'failed', message: `Stopped at an error (${result.code}). Applied decisions are kept. Try again.` };
     }
     await deps.store.clearJournal(`apply:${series.id}`);
-    return { kind: 'applied', count: requests.length };
+    return { kind: 'applied', count };
   } catch (error) {
     return { kind: 'failed', message: messageOf(error) };
   }
+};
+
+export const applyChoices = async (deps: UiDeps, epic: IssueKey, approver: string, choices: readonly ChoiceRequest[]): Promise<ApplyResultView> => {
+  const plan = await planChoices(deps, epic, approver, choices);
+  return plan.kind === 'planned' ? runChoicePlan(deps, plan.series, plan.ops, plan.requests.length) : plan;
 };

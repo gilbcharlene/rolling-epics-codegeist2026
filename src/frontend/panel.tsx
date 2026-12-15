@@ -1,4 +1,4 @@
-import { invoke } from '@forge/bridge';
+import { invoke, rovo } from '@forge/bridge';
 import ForgeReconciler, {
   Box,
   Button,
@@ -19,6 +19,10 @@ import ForgeReconciler, {
   Select,
   Spinner,
   Stack,
+  Tab,
+  TabList,
+  TabPanel,
+  Tabs,
   Tag,
   TagGroup,
   Text,
@@ -26,11 +30,8 @@ import ForgeReconciler, {
 import { useCallback, useEffect, useState } from 'react';
 import { z } from 'zod';
 import { choiceLabels, decisionSummary, filterCounts, filterLabels, filters, shownRows, type Choice, type Filter } from '../core/cartview';
-import {
-  applyResultSchema,
-  panelResponseSchema,
-  type PanelView,
-} from '../shared/views';
+import { applyResultSchema, historyResponseSchema, panelResponseSchema, type HistoryResponse, type PanelView } from '../shared/views';
+import { SeriesHistory } from './history';
 
 type Rolling = Extract<PanelView, { kind: 'rolling' }>;
 type CartView = NonNullable<Rolling['cart']>;
@@ -388,6 +389,7 @@ const SeriesLine = ({ view }: { readonly view: Rolling }) => (
 const App = () => {
   const [state, setState] = useState<{ dev: boolean; view: PanelView } | null>(null);
   const [error, setError] = useState(false);
+  const [tab, setTab] = useState(0);
 
   const reload = useCallback(async () => {
     try {
@@ -429,12 +431,62 @@ const App = () => {
           <Text>{`The last rollover stopped at an error (${view.failure}). It retries on the next daily run.`}</Text>
         </SectionMessage>
       )}
-      {view.closed ? <Text>Review window closed.</Text> : null}
-      {view.nextCartOn === null ? null : <Text>{`Weeding Cart is ready on ${view.nextCartOn}.`}</Text>}
-      {view.cart === null ? null : <WeedingCart view={view} cart={view.cart} reload={reload} />}
+      <Tabs id="rolling-panel" onChange={(index) => { setTab(index); }} selected={tab}>
+        <TabList>
+          <Tab>Weeding Cart</Tab>
+          <Tab>History</Tab>
+        </TabList>
+        <TabPanel>
+          <Box xcss={{ paddingBlock: 'space.200', width: '100%' }}>
+            <Stack space="space.200">
+              {view.closed ? <Text>Review window closed. See History for the Weeding Report.</Text> : null}
+              {view.nextCartOn === null ? null : <Text>{`Weeding Cart is ready on ${view.nextCartOn}.`}</Text>}
+              {view.cart === null ? null : <WeedingCart view={view} cart={view.cart} reload={reload} />}
+              <Inline>
+                <Button onClick={() => void rovo.open({ type: 'forge', agentName: 'Weeding agent', agentKey: 'weeding-agent', prompt: 'What should I weed?' })}>
+                  Ask Weeding agent
+                </Button>
+              </Inline>
+            </Stack>
+          </Box>
+        </TabPanel>
+        <TabPanel>
+          <Box xcss={{ paddingBlock: 'space.200', width: '100%' }}>{tab === 1 ? <HistoryTab /> : null}</Box>
+        </TabPanel>
+      </Tabs>
       {dev ? <DevControls rolling reload={reload} /> : null}
     </Stack>
   );
+};
+
+const HistoryTab = () => {
+  const [state, setState] = useState<HistoryResponse | null>(null);
+  const [error, setError] = useState(false);
+
+  const reload = useCallback(async () => {
+    try {
+      setState(historyResponseSchema.parse(await invoke('getHistory')));
+      setError(false);
+    } catch {
+      setError(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  if (error) {
+    return (
+      <SectionMessage appearance="error">
+        <Text>Couldn't load History. Try again.</Text>
+      </SectionMessage>
+    );
+  }
+  if (state === null) {
+    return <Spinner />;
+  }
+  return state.kind === 'series' ? <SeriesHistory detail={state.detail} reload={reload} showCartLink={false} /> : <Text>Not rolling.</Text>;
 };
 
 ForgeReconciler.render(<App />);

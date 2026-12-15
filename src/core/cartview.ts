@@ -28,7 +28,7 @@ export type CartRow = {
 
 export type ReviewWindow = { readonly closes: Day; readonly closesOn: string; readonly daysLeft: number };
 
-const choiceOf = (decision: InProgressDecision): Choice => {
+export const choiceOf = (decision: InProgressDecision): Choice => {
   switch (decision.kind) {
     case 'roll-over':
       return 'roll-over';

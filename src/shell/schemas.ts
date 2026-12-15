@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import type { Cart, CartItem } from '../core/cart';
+import type { StoredReport } from '../core/history';
+import type { Report } from '../core/report';
 import type { Formula, FormulaOverrides, Limit } from '../core/eligibility';
 import { toNamingPattern, type NamingPattern } from '../core/period';
 import type { Protection } from '../core/protect';
@@ -21,7 +23,7 @@ import {
   type Series,
   type Signal,
 } from '../core/types';
-import type { FailureNotice, StoredSeries } from './ports';
+import type { FailureNotice, StoredPreview, StoredSeries } from './ports';
 
 export const issueKeySchema = z.custom<IssueKey>((value) => typeof value === 'string' && toIssueKey(value) !== null);
 export const daySchema = z.custom<Day>((value) => typeof value === 'number' && toDay(value) !== null);
@@ -66,6 +68,32 @@ const cartItemSchema: z.ZodType<CartItem> = z.union([
   z.object({ ...itemBase, bucket: z.literal('not-started'), recommended: notStartedDecisionSchema }),
   z.object({ ...itemBase, bucket: z.literal('in-progress'), recommended: decisionSchema }),
 ]);
+
+const reportLineSchema = z.object({ key: issueKeySchema, summary: z.string() });
+
+const reportSchema: z.ZodType<Report> = z.object({
+  period: periodIndexSchema,
+  label: z.string(),
+  epic: issueKeySchema,
+  nextEpicName: z.string().nullable(),
+  finished: z.array(reportLineSchema),
+  rolledOver: z.array(reportLineSchema),
+  leftOpen: z.array(reportLineSchema),
+  weeded: z.array(reportLineSchema.extend({ reason: signalSchema })),
+  byReason: z.array(z.object({ letter: letterSchema, count: z.number().int().nonnegative() })),
+  approvers: z.array(z.string()),
+  closedOn: daySchema,
+});
+
+export const storedReportSchema: z.ZodType<StoredReport> = z.object({ report: reportSchema, restored: z.array(issueKeySchema) });
+
+export const storedPreviewSchema: z.ZodType<StoredPreview> = z.object({
+  id: z.string(),
+  accountId: z.string(),
+  epic: issueKeySchema,
+  pairs: z.array(z.object({ key: z.string(), choice: z.enum(['weed', 'roll-over', 'stay']) })),
+  expiresAt: z.number(),
+});
 
 export const cartSchema: z.ZodType<Cart> = z.object({
   period: periodIndexSchema,

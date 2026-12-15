@@ -1,3 +1,4 @@
+import type { Report } from './report';
 import type { AdfDoc } from './adf';
 import type { Cart } from './cart';
 import type { FormulaOverrides } from './eligibility';
@@ -56,7 +57,8 @@ export type PlanOp =
   | { readonly kind: 'close-ticket'; readonly issue: IssueKey; readonly reason: Signal }
   | { readonly kind: 'close-epic'; readonly period: PeriodIndex }
   | { readonly kind: 'record-decision'; readonly period: PeriodIndex; readonly decision: AppliedDecision }
-  | { readonly kind: 'mark'; readonly period: PeriodIndex; readonly milestone: Milestone };
+  | { readonly kind: 'mark'; readonly period: PeriodIndex; readonly milestone: Milestone }
+  | { readonly kind: 'store-report'; readonly report: Report };
 
 export const periodRecord = (record: SeriesRecord, period: PeriodIndex): PeriodRecord | undefined =>
   record.periods.find((each) => each.period === period);

@@ -44,6 +44,7 @@ const step = (snapshot: RolloverSnapshot, op: PlanOp): RolloverSnapshot => {
       return { ...snapshot, record: updatePeriod(record, op.cart.period, (each) => ({ ...each, cart: op.cart })) };
     case 'comment':
     case 'close-epic':
+    case 'store-report':
       return snapshot;
     case 'add-label':
       return {

@@ -115,6 +115,7 @@ const closeOps = (
   return [
     ...moves,
     { kind: 'close-epic', period: period.period },
+    { kind: 'store-report', report },
     { kind: 'comment', issue: period.epic, purpose: 'report', body: reportAdf(report, snapshot.siteUrl) },
     { kind: 'mark', period: period.period, milestone: 'closed' },
   ];

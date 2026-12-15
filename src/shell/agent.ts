@@ -1,0 +1,171 @@
+import { parseDecisions, previewText, type PreviewLine } from '../core/agent';
+import { choiceLabels, choiceOf } from '../core/cartview';
+import { periodState } from '../core/history';
+import { mustieNames, type IssueKey } from '../core/types';
+import { seriesDetail } from './history';
+import type { StoredSeries } from './ports';
+import { locate, panelView, planChoices, runChoicePlan, type UiDeps } from './ui';
+
+export type AgentDeps = UiDeps & { readonly accountId: string; readonly siteUrl: string; readonly newId: () => string };
+
+export type AgentAnswer = Readonly<Record<string, unknown>>;
+
+export const previewLifetimeMs = 15 * 60 * 1000;
+
+const notRolling = (epic: IssueKey): AgentAnswer => ({
+  error: `${epic} isn't a rolling epic. Ask the user to open a rolling epic, or to name one.`,
+});
+
+const reviewEpicOf = (series: StoredSeries, viewed: IssueKey): IssueKey => {
+  const viewedPeriod = series.record.periods.find((period) => period.epic === viewed);
+  if (viewedPeriod !== undefined && periodState(viewedPeriod) === 'review') {
+    return viewed;
+  }
+  return series.record.periods.find((period) => periodState(period) === 'review')?.epic ?? viewed;
+};
+
+const cartEpic = async (deps: AgentDeps, viewed: IssueKey): Promise<IssueKey | null> => {
+  const located = await locate(deps.store, viewed);
+  return located === null ? null : reviewEpicOf(located.series, viewed);
+};
+
+const cartUrl = (deps: AgentDeps, epic: IssueKey): string => `${deps.siteUrl}/browse/${epic}`;
+
+export const agentCart = async (deps: AgentDeps, viewed: IssueKey): Promise<AgentAnswer> => {
+  const epic = await cartEpic(deps, viewed);
+  if (epic === null) {
+    return notRolling(viewed);
+  }
+  const view = await panelView(deps, epic, deps.siteUrl);
+  if (view.kind === 'not-rolling') {
+    return notRolling(viewed);
+  }
+  if (view.cart === null) {
+    return {
+      epic,
+      series: view.cadence,
+      message: view.nextCartOn === null ? 'This period is closed. It has no open Weeding Cart.' : `No Weeding Cart is open. The next one opens ${view.nextCartOn}.`,
+    };
+  }
+  return {
+    epic,
+    weedingCartUrl: cartUrl(deps, epic),
+    reviewCloses: view.cart.closesOn,
+    daysLeft: view.cart.daysLeft,
+    rollsOverTo: view.cart.next,
+    tickets: view.cart.rows.map((row) => ({
+      key: row.key,
+      summary: row.summary,
+      status: row.status,
+      recommendation: choiceLabels[row.recommended],
+      mustie: row.tags.map((tag) => `${tag.name}${tag.byAgent ? ' (AI)' : ''}`),
+      why: row.why,
+      history: row.history,
+      allowed: row.choices.map((choice) => choiceLabels[choice]),
+      decided: row.applied === null ? null : choiceLabels[row.applied],
+    })),
+  };
+};
+
+export const agentExplain = async (deps: AgentDeps, viewed: IssueKey, ticket: string): Promise<AgentAnswer> => {
+  const epic = await cartEpic(deps, viewed);
+  if (epic === null) {
+    return notRolling(viewed);
+  }
+  const located = await locate(deps.store, epic);
+  const item = located?.period.cart?.items.find((each) => each.key === ticket);
+  const visible = item === undefined ? undefined : (await deps.jira.statuses([item.key])).get(item.key);
+  if (item === undefined || visible === undefined) {
+    return { error: `${ticket} isn't in the Weeding Cart for ${epic}.` };
+  }
+  return {
+    key: item.key,
+    summary: item.summary,
+    status: visible,
+    recommendation: choiceLabels[choiceOf(item.recommended)],
+    reasons: item.reasons.map((reason) => ({ mustie: mustieNames[reason.letter], evidence: reason.evidence, by: reason.source === 'agent' ? 'AI judgment' : 'rule' })),
+    evidence: item.evidence,
+    rolledOver: item.rolloverCount,
+    weedingCartUrl: cartUrl(deps, epic),
+  };
+};
+
+export const agentPrepare = async (deps: AgentDeps, viewed: IssueKey, decisions: string): Promise<AgentAnswer> => {
+  const parsed = parseDecisions(decisions);
+  if (parsed.kind === 'invalid') {
+    return { error: parsed.problems.join(' ') };
+  }
+  const epic = await cartEpic(deps, viewed);
+  if (epic === null) {
+    return notRolling(viewed);
+  }
+  const plan = await planChoices(deps, epic, deps.accountId, parsed.pairs);
+  if (plan.kind === 'failed') {
+    return { error: plan.message };
+  }
+  if (plan.kind === 'rejected') {
+    return {
+      error: plan.problems
+        .map((each) => (each.problem === 'not-in-cart' ? `${each.key} isn't in the Weeding Cart.` : `${each.key} can't be set that way.`))
+        .join(' '),
+    };
+  }
+  const located = await locate(deps.store, epic);
+  const items = located?.period.cart?.items ?? [];
+  const visible = new Set<string>((await deps.jira.statuses(plan.requests.map((request) => request.key))).keys());
+  const hidden = parsed.pairs.filter((pair) => !visible.has(pair.key));
+  if (hidden.length > 0) {
+    return { error: `${hidden.map((pair) => pair.key).join(', ')} isn't in the Weeding Cart.` };
+  }
+  const view = await panelView(deps, epic, deps.siteUrl);
+  const nextName = view.kind === 'rolling' ? (view.cart?.next ?? null) : null;
+  const lines: PreviewLine[] = plan.requests.map((request) => {
+    const item = items.find((each) => each.key === request.key);
+    return {
+      key: request.key,
+      summary: item?.summary ?? '',
+      choice: choiceOf(request.decision),
+      reason: request.decision.kind === 'weed' ? mustieNames[request.decision.reason.letter] : null,
+      nextName,
+    };
+  });
+  const id = deps.newId();
+  await deps.store.savePreview({ id, accountId: deps.accountId, epic, pairs: parsed.pairs, expiresAt: deps.now + previewLifetimeMs });
+  return {
+    previewId: id,
+    confirm: previewText(lines),
+    instruction: 'Show this to the user exactly and ask them to confirm. Call apply-decisions with this previewId only after they confirm.',
+  };
+};
+
+export const agentApply = async (deps: AgentDeps, previewId: string): Promise<AgentAnswer> => {
+  const preview = await deps.store.takePreview(previewId);
+  if (preview === null || preview.accountId !== deps.accountId) {
+    return { error: 'That preview is unknown or already used. Call prepare-decisions again.' };
+  }
+  if (preview.expiresAt < deps.now) {
+    return { error: 'That preview expired. Call prepare-decisions again.' };
+  }
+  const plan = await planChoices(deps, preview.epic, deps.accountId, preview.pairs);
+  if (plan.kind !== 'planned') {
+    return { error: 'The Weeding Cart changed since the preview. Call prepare-decisions again.' };
+  }
+  const result = await runChoicePlan(deps, plan.series, plan.ops, plan.requests.length);
+  return result.kind === 'applied'
+    ? { applied: result.count, weedingCartUrl: cartUrl(deps, preview.epic), restoreHint: 'Weeded tickets can be restored from the History tab after the period closes.' }
+    : { error: result.kind === 'failed' ? result.message : 'Rejected.' };
+};
+
+export const agentHistory = async (deps: AgentDeps, viewed: IssueKey): Promise<AgentAnswer> => {
+  const located = await locate(deps.store, viewed);
+  if (located === null) {
+    return notRolling(viewed);
+  }
+  const detail = await seriesDetail(deps, located.series);
+  const reports = detail.periods.flatMap((period) => (period.report === null ? [] : [{ epic: period.epic, ...period.report }]));
+  return {
+    series: detail.name,
+    cadence: detail.cadence,
+    reports: reports.length === 0 ? 'No period has closed yet, so there is no Weeding Report.' : reports,
+  };
+};

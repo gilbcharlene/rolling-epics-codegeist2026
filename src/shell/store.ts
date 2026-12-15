@@ -1,9 +1,10 @@
 import { kvs, WhereConditions } from '@forge/kvs';
 import { z } from 'zod';
 import type { Cart } from '../core/cart';
+import type { StoredReport } from '../core/history';
 import type { IssueKey, PeriodIndex } from '../core/types';
-import type { StorePort, StoredSeries } from './ports';
-import { cartSchema, journalSchema, metaFromSeries, seriesFromMeta, storedSeriesMetaSchema } from './schemas';
+import type { StorePort, StoredPreview, StoredSeries } from './ports';
+import { cartSchema, journalSchema, storedPreviewSchema, storedReportSchema, metaFromSeries, seriesFromMeta, storedSeriesMetaSchema } from './schemas';
 
 export type KeyValue = {
   get(key: string): Promise<unknown>;
@@ -16,6 +17,8 @@ const seriesKey = (id: string): string => `series:${id}`;
 const cartKey = (id: string, period: PeriodIndex): string => `cart:${id}:${String(period)}`;
 const epicKey = (epic: IssueKey): string => `epic:${epic}`;
 const journalKey = (id: string): string => `journal:${id}`;
+const previewKey = (id: string): string => `preview:${id}`;
+const reportKey = (id: string, period: PeriodIndex): string => `report:${id}:${String(period)}`;
 
 export class InvalidStoredRecordError extends Error {
   constructor(readonly key: string) {
@@ -82,6 +85,30 @@ export class KvsStore implements StorePort {
 
   async saveCart(id: string, cart: Cart): Promise<void> {
     await this.kv.set(cartKey(id, cart.period), cart);
+  }
+
+  async savePreview(preview: StoredPreview): Promise<void> {
+    await this.kv.set(previewKey(preview.id), preview);
+  }
+
+  async takePreview(id: string): Promise<StoredPreview | null> {
+    const key = previewKey(id);
+    const raw = await this.kv.get(key);
+    if (raw === undefined || raw === null) {
+      return null;
+    }
+    await this.kv.delete(key);
+    return parsed(storedPreviewSchema, key, raw);
+  }
+
+  async saveReport(id: string, stored: StoredReport): Promise<void> {
+    await this.kv.set(reportKey(id, stored.report.period), stored);
+  }
+
+  async loadReport(id: string, period: PeriodIndex): Promise<StoredReport | null> {
+    const key = reportKey(id, period);
+    const raw = await this.kv.get(key);
+    return raw === undefined || raw === null ? null : parsed(storedReportSchema, key, raw);
   }
 
   async seriesForEpic(epic: IssueKey): Promise<string | null> {

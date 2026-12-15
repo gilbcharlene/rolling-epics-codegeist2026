@@ -117,6 +117,9 @@ const run = async (deps: ExecuteDeps, step: Step, op: PlanOp): Promise<StoredSer
     }
     case 'record-decision':
       return save(withPeriod(record, op.period, (each) => ({ ...each, decisions: [...each.decisions, op.decision] })));
+    case 'store-report':
+      await store.saveReport(series.id, { report: op.report, restored: [] });
+      return series;
     case 'mark':
       return save(withPeriod(record, op.period, (each) => ({ ...each, milestones: [...each.milestones, op.milestone] })));
     default:

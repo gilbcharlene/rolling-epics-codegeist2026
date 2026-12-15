@@ -2,7 +2,9 @@ import type { AdfDoc } from '../core/adf';
 import type { Prompt } from '../core/prompt';
 import type { Cart } from '../core/cart';
 import type { Child, SeriesRecord } from '../core/record';
-import type { IssueKey, Ticket } from '../core/types';
+import type { DecisionPair } from '../core/agent';
+import type { StoredReport } from '../core/history';
+import type { IssueKey, PeriodIndex, Ticket } from '../core/types';
 
 export type ClosePreference = { readonly kind: 'wont-do' } | { readonly kind: 'status'; readonly name: string | null };
 
@@ -11,6 +13,14 @@ export type EpicInfo = { readonly summary: string; readonly reporter: string | n
 export type CloseResult = 'closed' | 'already-done' | 'no-transition';
 
 export type IssueLinkKind = 'relates' | 'duplicate';
+
+export type StoredPreview = {
+  readonly id: string;
+  readonly accountId: string;
+  readonly epic: IssueKey;
+  readonly pairs: readonly DecisionPair[];
+  readonly expiresAt: number;
+};
 
 export interface JiraPort {
   children(epics: readonly IssueKey[], timeZone: string): Promise<readonly Child[]>;
@@ -26,6 +36,8 @@ export interface JiraPort {
   rename(issue: IssueKey, summary: string): Promise<void>;
   doneStatuses(issue: IssueKey): Promise<readonly string[]>;
   statuses(keys: readonly IssueKey[]): Promise<ReadonlyMap<IssueKey, string>>;
+  reopen(issue: IssueKey): Promise<'reopened' | 'not-done' | 'no-transition'>;
+  removeLabel(issue: IssueKey, label: string): Promise<void>;
 }
 
 export type FailureNotice = { readonly code: string; readonly on: string };
@@ -43,6 +55,10 @@ export interface StorePort {
   load(id: string): Promise<StoredSeries | null>;
   save(series: StoredSeries): Promise<void>;
   saveCart(id: string, cart: Cart): Promise<void>;
+  saveReport(id: string, stored: StoredReport): Promise<void>;
+  savePreview(preview: StoredPreview): Promise<void>;
+  takePreview(id: string): Promise<StoredPreview | null>;
+  loadReport(id: string, period: PeriodIndex): Promise<StoredReport | null>;
   seriesForEpic(epic: IssueKey): Promise<string | null>;
   indexEpic(epic: IssueKey, id: string): Promise<void>;
   journal(id: string): Promise<ReadonlySet<string>>;

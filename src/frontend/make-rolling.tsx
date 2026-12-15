@@ -30,6 +30,7 @@ import {
 } from '../core/setup';
 import type { CustomUnit, Day } from '../core/types';
 import { makeRollingResultSchema, setupInfoSchema, type MakeRollingResult, type SetupInfo } from '../shared/views';
+import { inputText } from './input';
 
 type Ready = Extract<SetupInfo, { kind: 'ready' }>;
 
@@ -45,11 +46,6 @@ const isEnds = (value: unknown): value is EndsChoice => endsOptions.some((option
 
 const valueOf = (event: unknown): unknown =>
   typeof event === 'object' && event !== null && 'value' in event ? event.value : undefined;
-
-const inputText = (event: unknown): string => {
-  const target = typeof event === 'object' && event !== null && 'target' in event ? event.target : null;
-  return typeof target === 'object' && target !== null && 'value' in target && typeof target.value === 'string' ? target.value : '';
-};
 
 const closeModal = () => {
   void view.close().catch(() => undefined);

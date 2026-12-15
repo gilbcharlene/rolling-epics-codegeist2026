@@ -2,13 +2,14 @@ import { bullets, doc, link, mention, paragraph, strong, text, type AdfBlock, ty
 import { reasonText } from './apply';
 import { periodLabel } from './period';
 import type { Child, PeriodRecord } from './record';
-import { mustieLetters, mustieNames, type Cadence, type Day, type IssueKey, type MustieLetter, type Signal } from './types';
+import { mustieLetters, mustieNames, type Cadence, type Day, type IssueKey, type MustieLetter, type PeriodIndex, type Signal } from './types';
 
 export type ReportLine = { readonly key: IssueKey; readonly summary: string };
 export type WeededLine = ReportLine & { readonly reason: Signal };
 export type ReasonCount = { readonly letter: MustieLetter; readonly count: number };
 
 export type Report = {
+  readonly period: PeriodIndex;
   readonly label: string;
   readonly epic: IssueKey;
   readonly nextEpicName: string | null;
@@ -49,6 +50,7 @@ export const buildReport = (input: ReportInput): Report => {
     .map((letter) => ({ letter, count: weeded.filter((each) => each.reason.letter === letter).length }))
     .filter((each) => each.count > 0);
   return {
+    period: period.period,
     label: periodLabel(input.cadence, period.period),
     epic: period.epic,
     nextEpicName: input.nextEpicName,

@@ -151,6 +151,23 @@ export class FakeJira implements JiraPort {
     );
   }
 
+  reopen(issue: IssueKey): Promise<'reopened' | 'not-done' | 'no-transition'> {
+    this.guard('reopen');
+    const found = this.issue(issue);
+    if (found.ticket.bucket !== 'done') {
+      return Promise.resolve('not-done');
+    }
+    found.ticket = { ...found.ticket, bucket: 'not-started' };
+    return Promise.resolve('reopened');
+  }
+
+  removeLabel(issue: IssueKey, label: string): Promise<void> {
+    this.guard('removeLabel');
+    const found = this.issue(issue);
+    found.ticket = { ...found.ticket, labels: found.ticket.labels.filter((each) => each !== label) };
+    return Promise.resolve();
+  }
+
   close(issue: IssueKey, prefer: ClosePreference): Promise<CloseResult> {
     this.closedWith.push({ issue, prefer });
     this.guard('close');

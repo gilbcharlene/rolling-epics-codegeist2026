@@ -256,6 +256,24 @@ export class ForgeJira implements JiraPort {
     return found;
   }
 
+  async reopen(issue: IssueKey): Promise<'reopened' | 'not-done' | 'no-transition'> {
+    const status = statusSchema.parse(await this.call('read status', route`/rest/api/3/issue/${issue}?fields=status`, 'GET'));
+    if (status.fields.status.statusCategory.key !== 'done') {
+      return 'not-done';
+    }
+    const { transitions } = transitionsSchema.parse(await this.call('transitions', route`/rest/api/3/issue/${issue}/transitions`, 'GET'));
+    const reopen = transitions.find((transition) => transition.to.statusCategory.key === 'new') ?? transitions.find((transition) => transition.to.statusCategory.key === 'indeterminate');
+    if (reopen === undefined) {
+      return 'no-transition';
+    }
+    await this.call('reopen', route`/rest/api/3/issue/${issue}/transitions`, 'POST', { transition: { id: reopen.id } });
+    return 'reopened';
+  }
+
+  async removeLabel(issue: IssueKey, label: string): Promise<void> {
+    await this.call('label', route`/rest/api/3/issue/${issue}`, 'PUT', { update: { labels: [{ remove: label }] } });
+  }
+
   async close(issue: IssueKey, prefer: ClosePreference): Promise<CloseResult> {
     const preferWontDo = prefer.kind === 'wont-do';
     const statusName = prefer.kind === 'status' ? prefer.name : null;

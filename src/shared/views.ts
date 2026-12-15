@@ -88,3 +88,69 @@ export type CartRowView = z.infer<typeof cartRowSchema>;
 export type PanelView = z.infer<typeof panelViewSchema>;
 export type ApplyResultView = z.infer<typeof applyResultSchema>;
 export type ChoiceView = z.infer<typeof choiceSchema>;
+
+export const reportViewSchema = z.object({
+  label: z.string(),
+  closedOn: z.string(),
+  finished: z.number(),
+  rolledOver: z.number(),
+  weeded: z.array(z.object({ key: z.string(), summary: z.string(), reason: z.string(), restored: z.boolean() })),
+  byReason: z.array(z.object({ name: z.string(), count: z.number() })),
+  approvers: z.array(z.string()),
+});
+
+export const historyPeriodSchema = z.object({
+  period: z.number(),
+  label: z.string(),
+  epic: z.string(),
+  name: z.string(),
+  state: z.enum(['closed', 'review', 'current']),
+  note: z.string(),
+  report: reportViewSchema.nullable(),
+});
+
+export const seriesDetailSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  cadence: z.string(),
+  reporter: z.string(),
+  ends: z.string(),
+  review: z.string(),
+  siteUrl: z.string(),
+  periods: z.array(historyPeriodSchema),
+});
+
+export const seriesRowSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  cadence: z.string(),
+  currentEpic: z.string(),
+  currentName: z.string(),
+  review: z.string(),
+  needsReview: z.boolean(),
+  ended: z.boolean(),
+  ends: z.string(),
+  reporter: z.string(),
+});
+
+export const projectSeriesSchema = z.object({ siteUrl: z.string(), rows: z.array(seriesRowSchema) });
+
+export const historyResponseSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('not-rolling') }),
+  z.object({ kind: z.literal('series'), detail: seriesDetailSchema }),
+]);
+
+export const restorePayloadSchema = z.object({ seriesId: z.string().max(40), period: z.number().int(), key: z.string().max(40) });
+
+export const restoreResultSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('restored'), target: z.string() }),
+  z.object({ kind: z.literal('failed'), message: z.string() }),
+]);
+
+export type ReportView = z.infer<typeof reportViewSchema>;
+export type HistoryPeriodView = z.infer<typeof historyPeriodSchema>;
+export type SeriesDetailView = z.infer<typeof seriesDetailSchema>;
+export type SeriesRowView = z.infer<typeof seriesRowSchema>;
+export type ProjectSeriesView = z.infer<typeof projectSeriesSchema>;
+export type HistoryResponse = z.infer<typeof historyResponseSchema>;
+export type RestoreResultView = z.infer<typeof restoreResultSchema>;

@@ -38,6 +38,7 @@ modules:
         - explain-ticket
         - prepare-decisions
         - apply-decisions
+        - get-history
   action:
     - key: get-cart
       name: Get Weeding Cart
@@ -83,6 +84,17 @@ modules:
           type: string
           required: true
           description: The previewId returned by prepare-decisions for the decisions the user confirmed.
+    - key: get-history
+      name: Get history
+      function: rovo-history
+      actionVerb: GET
+      description: Returns the Weeding Report for each closed period of the rolling series, with what was weeded and why.
+      inputs:
+        epicKey:
+          title: Epic key
+          type: string
+          required: false
+          description: Key of any epic in the rolling series. Defaults to the epic being viewed.
   scheduledTrigger:
     - key: daily-rollover-check
       function: scheduler
@@ -111,6 +123,8 @@ modules:
       handler: rovo/actions.prepareDecisions
     - key: rovo-apply
       handler: rovo/actions.applyDecisions
+    - key: rovo-history
+      handler: rovo/actions.getHistory
 resources:
   - key: make-rolling
     path: src/frontend/make-rolling.tsx
