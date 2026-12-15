@@ -1,5 +1,5 @@
 import { formulaFor, type FormulaOverrides } from './eligibility';
-import { eligibilityOf, mergeSignals, ruleSignals } from './mustie';
+import { eligibilityOf, mergeSignals, ruleSignals, stillWanted, wantedEvidence } from './mustie';
 import { formatDay, periodLabel, periodStart } from './period';
 import { protectionOf, type Protection } from './protect';
 import {
@@ -85,15 +85,19 @@ export const rolloverEvidence = (cadence: Cadence, ticket: Ticket, history: Roll
 export const assess = (ticket: OpenTicket, context: RecommendContext): Assessment => {
   const formula = formulaFor(ticket.issueType, context.overrides);
   const ruleContext = { cadence: context.cadence, today: context.today, formula };
-  const eligible = eligibilityOf(ticket, ruleContext).eligible;
-  const reasons = eligible
+  const eligibility = eligibilityOf(ticket, ruleContext);
+  const reasons = eligibility.eligible
     ? mergeSignals(ruleSignals(ticket, ruleContext), context.agentSignals.get(ticket.key) ?? [], formula.checks)
     : [];
   const protection = protectionOf(ticket, context);
   const primary = protection === null ? primaryReason(reasons) : null;
   const weed: Weed | null = primary === null ? null : { kind: 'weed', reason: primary };
   const rolled = rolloverEvidence(context.cadence, ticket, context.history.get(ticket.key));
-  const base = { key: ticket.key, reasons, protection, evidence: rolled === null ? [] : [rolled], sprintEnd: ticket.sprintEnd };
+  const evidence = [
+    ...(rolled === null ? [] : [rolled]),
+    ...(eligibility.stale && stillWanted(ticket) ? [wantedEvidence(ticket)] : []),
+  ];
+  const base = { key: ticket.key, reasons, protection, evidence, sprintEnd: ticket.sprintEnd };
   const finishesInWindow = ticket.sprintEnd !== null && ticket.sprintEnd < context.windowCloses;
   switch (ticket.bucket) {
     case 'not-started':

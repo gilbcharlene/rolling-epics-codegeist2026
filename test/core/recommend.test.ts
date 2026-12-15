@@ -59,6 +59,17 @@ describe('recommendations', () => {
     expect(result.reasons[0]?.evidence).toBe('no description, acceptance criteria or estimate');
   });
 
+  it('keeps a stale ticket that people still vote for or watch', () => {
+    const wanted = ticket({ key: key('TD-127'), issueType: 'Bug', updated: dayOf(2026, 6, 1), watchers: 6, votes: 3 });
+    const result = assess(wanted, context());
+    expect(result.reasons).toEqual([]);
+    expect(result.recommended).toEqual({ kind: 'roll-over' });
+    expect(result.evidence).toEqual(['Still wanted: 6 watchers, 3 votes.']);
+    expect(assess({ ...wanted, watchers: 2, votes: 0 }, context()).recommended.kind).toBe('weed');
+    expect(assess({ ...wanted, watchers: 3, votes: 0 }, context()).recommended.kind).toBe('roll-over');
+    expect(assess({ ...wanted, watchers: 1, votes: 1 }, context()).evidence).toEqual(['Still wanted: 1 watcher, 1 vote.']);
+  });
+
   it('rolls over a refined story that is still moving', () => {
     const result = assess(ticket({}), context());
     expect(result.reasons).toEqual([]);
@@ -211,6 +222,23 @@ describe('in-progress work follows its sprint', () => {
           if (subject.bucket === 'in-progress' && result.recommended.kind !== 'weed') {
             const finishes = subject.sprintEnd !== null && subject.sprintEnd < windowCloses;
             expect(result.recommended.kind).toBe(finishes ? 'stay' : 'roll-over');
+          }
+        },
+      ),
+    );
+  });
+});
+
+describe('still wanted', () => {
+  it('never flags a ticket with votes or watchers as untouched', () => {
+    fc.assert(
+      fc.property(
+        contextArb.chain((base) => fc.record({ base: fc.constant(base), subject: openTicketArb(base.today) })),
+        ({ base, subject }) => {
+          const ruleContext = { cadence: base.cadence, today: base.today, formula: formulaFor(subject.issueType, {}) };
+          const irrelevant = ruleSignals(subject, ruleContext).find((signal) => signal.letter === 'I');
+          if (subject.votes >= 1 || subject.watchers >= 3) {
+            expect(irrelevant?.evidence ?? '').not.toContain('untouched');
           }
         },
       ),

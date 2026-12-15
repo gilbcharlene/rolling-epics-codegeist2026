@@ -31,6 +31,13 @@ const listWords = (items: readonly string[]): string => {
   return `${items.slice(0, -1).join(', ')} or ${items[items.length - 1] ?? ''}`;
 };
 
+export const stillWanted = (ticket: Ticket): boolean => ticket.votes >= 1 || ticket.watchers >= 3;
+
+const countWords = (count: number, one: string): string => `${String(count)} ${one}${count === 1 ? '' : 's'}`;
+
+export const wantedEvidence = (ticket: Ticket): string =>
+  `Still wanted: ${[countWords(ticket.watchers, 'watcher'), countWords(ticket.votes, 'vote')].join(', ')}.`;
+
 const periodsWords = (periods: number): string => (periods === 1 ? '1 period' : `${String(periods)} periods`);
 
 const uglySignal = (ticket: Ticket, context: RuleContext): Signal | null => {
@@ -49,7 +56,7 @@ const trivialSignal = (ticket: Ticket): Signal | null =>
 
 const irrelevantSignal = (ticket: Ticket, context: RuleContext, eligibility: Eligibility): Signal | null => {
   const reasons = [
-    ...(eligibility.stale
+    ...(eligibility.stale && !stillWanted(ticket)
       ? [`untouched for ${periodsWords(elapsedPeriods(context.cadence, ticket.updated, context.today))}`]
       : []),
     ...(ticket.reporter.active ? [] : ['reporter is deactivated']),
