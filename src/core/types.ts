@@ -96,6 +96,7 @@ export type Ticket = {
   readonly created: Day;
   readonly updated: Day;
   readonly lowestPriority: boolean;
+  readonly sprintEnd: Day | null;
   readonly votes: number;
   readonly watchers: number;
   readonly labels: readonly string[];

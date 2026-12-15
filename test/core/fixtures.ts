@@ -20,6 +20,7 @@ export const child = (overrides: Partial<Child>): Child => ({
   created: dayOf(2026, 6, 1),
   updated: dayOf(2026, 12, 1),
   lowestPriority: false,
+  sprintEnd: null,
   votes: 0,
   watchers: 2,
   labels: [],

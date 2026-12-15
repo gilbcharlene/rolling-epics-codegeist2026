@@ -21,6 +21,7 @@ export type CartInput = {
   readonly period: PeriodIndex;
   readonly epic: IssueKey;
   readonly today: Day;
+  readonly windowCloses: Day;
   readonly overrides: FormulaOverrides;
   readonly children: readonly Ticket[];
   readonly related: readonly Ticket[];
@@ -34,6 +35,7 @@ export const buildCart = (input: CartInput): Cart => {
     cadence: input.cadence,
     reviewed: input.period,
     today: input.today,
+    windowCloses: input.windowCloses,
     overrides: input.overrides,
     snapshot,
     history: input.history,

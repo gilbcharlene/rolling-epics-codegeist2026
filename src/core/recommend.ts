@@ -1,6 +1,6 @@
 import { formulaFor, type FormulaOverrides } from './eligibility';
 import { eligibilityOf, mergeSignals, ruleSignals } from './mustie';
-import { periodLabel, periodStart } from './period';
+import { formatDay, periodLabel, periodStart } from './period';
 import { protectionOf, type Protection } from './protect';
 import {
   assertNever,
@@ -23,6 +23,7 @@ export type RecommendContext = {
   readonly cadence: Cadence;
   readonly reviewed: PeriodIndex;
   readonly today: Day;
+  readonly windowCloses: Day;
   readonly overrides: FormulaOverrides;
   readonly snapshot: ReadonlyMap<IssueKey, Ticket>;
   readonly history: ReadonlyMap<IssueKey, RolloverHistory>;
@@ -34,6 +35,7 @@ type AssessmentBase = {
   readonly reasons: readonly Signal[];
   readonly protection: Protection | null;
   readonly evidence: readonly string[];
+  readonly sprintEnd: Day | null;
 };
 
 export type NotStartedAssessment = AssessmentBase & {
@@ -91,12 +93,13 @@ export const assess = (ticket: OpenTicket, context: RecommendContext): Assessmen
   const primary = protection === null ? primaryReason(reasons) : null;
   const weed: Weed | null = primary === null ? null : { kind: 'weed', reason: primary };
   const rolled = rolloverEvidence(context.cadence, ticket, context.history.get(ticket.key));
-  const base = { key: ticket.key, reasons, protection, evidence: rolled === null ? [] : [rolled] };
+  const base = { key: ticket.key, reasons, protection, evidence: rolled === null ? [] : [rolled], sprintEnd: ticket.sprintEnd };
+  const finishesInWindow = ticket.sprintEnd !== null && ticket.sprintEnd < context.windowCloses;
   switch (ticket.bucket) {
     case 'not-started':
       return { ...base, bucket: 'not-started', recommended: weed ?? { kind: 'roll-over' } };
     case 'in-progress':
-      return { ...base, bucket: 'in-progress', recommended: weed ?? { kind: 'stay' } };
+      return { ...base, bucket: 'in-progress', recommended: weed ?? (finishesInWindow ? { kind: 'stay' } : { kind: 'roll-over' }) };
     default:
       return assertNever(ticket.bucket);
   }
@@ -119,5 +122,10 @@ export const noteOf = (assessment: Assessment): string => {
   if (assessment.protection !== null) {
     return protectionNote(assessment.protection);
   }
-  return assessment.recommended.kind === 'stay' ? 'Active work.' : '';
+  if (assessment.bucket === 'not-started' || assessment.recommended.kind === 'weed') {
+    return '';
+  }
+  return assessment.sprintEnd !== null && assessment.recommended.kind === 'stay'
+    ? `In a sprint ending ${formatDay(assessment.sprintEnd)}.`
+    : 'Active work.';
 };

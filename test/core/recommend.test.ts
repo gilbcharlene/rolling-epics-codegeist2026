@@ -22,6 +22,7 @@ const ticket = (overrides: Partial<OpenTicket>): OpenTicket => ({
   created: dayOf(2026, 9, 1),
   updated: dayOf(2026, 12, 1),
   lowestPriority: false,
+  sprintEnd: null,
   votes: 0,
   watchers: 2,
   labels: [],
@@ -34,6 +35,7 @@ const context = (overrides: Partial<RecommendContext> = {}): RecommendContext =>
   cadence: quarterly,
   reviewed,
   today,
+  windowCloses: (today + 13) as Day,
   overrides: {},
   snapshot: new Map(),
   history: new Map(),
@@ -64,10 +66,18 @@ describe('recommendations', () => {
     expect(noteOf(result)).toBe('');
   });
 
-  it('recommends stay for active in-progress work', () => {
-    const result = assess(ticket({ bucket: 'in-progress' }), context());
-    expect(result.recommended).toEqual({ kind: 'stay' });
-    expect(noteOf(result)).toBe('Active work.');
+  it('recommends stay only when the sprint ends inside the review window', () => {
+    const finishing = assess(ticket({ bucket: 'in-progress', sprintEnd: dayOf(2027, 1, 9) }), context());
+    expect(finishing.recommended).toEqual({ kind: 'stay' });
+    expect(noteOf(finishing)).toBe('In a sprint ending Jan 9, 2027.');
+
+    const later = assess(ticket({ bucket: 'in-progress', sprintEnd: dayOf(2027, 1, 15) }), context());
+    expect(later.recommended).toEqual({ kind: 'roll-over' });
+    expect(noteOf(later)).toBe('Active work.');
+
+    const noSprint = assess(ticket({ bucket: 'in-progress' }), context());
+    expect(noSprint.recommended).toEqual({ kind: 'roll-over' });
+    expect(noteOf(noSprint)).toBe('Active work.');
   });
 
   it('only checks the letters in the formula', () => {
@@ -136,7 +146,7 @@ describe('INV-6: protected tickets are never candidates', () => {
         ({ base, tickets }) => {
           const snapshot = snapshotOf(tickets);
           for (const each of tickets) {
-            const result = assess(each, context({ ...base, snapshot }));
+            const result = assess(each, context({ ...base, windowCloses: (base.today + 14) as Day, snapshot }));
             const keep = each.labels.some((label) => label.toLowerCase() === 'keep');
             const isNew = periodIndexOf(base.cadence, each.created) >= base.reviewed;
             if (keep || isNew) {
@@ -183,6 +193,24 @@ describe('INV-7: older or staler tickets keep their reasons', () => {
           expect(letters(now.reasons)).toEqual(expect.arrayContaining([...letters(was.reasons)]));
           if (was.recommended.kind === 'weed') {
             expect(now.recommended.kind).toBe('weed');
+          }
+        },
+      ),
+    );
+  });
+});
+
+describe('in-progress work follows its sprint', () => {
+  it('recommends stay exactly when an unflagged ticket\'s sprint ends before the window closes', () => {
+    fc.assert(
+      fc.property(
+        contextArb.chain((base) => fc.record({ base: fc.constant(base), subject: openTicketArb(base.today), window: fc.integer({ min: 1, max: 30 }) })),
+        ({ base, subject, window }) => {
+          const windowCloses = (base.today + window) as Day;
+          const result = assess(subject, context({ ...base, windowCloses }));
+          if (subject.bucket === 'in-progress' && result.recommended.kind !== 'weed') {
+            const finishes = subject.sprintEnd !== null && subject.sprintEnd < windowCloses;
+            expect(result.recommended.kind).toBe(finishes ? 'stay' : 'roll-over');
           }
         },
       ),

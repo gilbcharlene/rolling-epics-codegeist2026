@@ -15,7 +15,7 @@ const kinds = (ops: readonly PlanOp[]): readonly string[] => ops.map((op) => op.
 const children = [
   child({ key: key('TD-118'), issueType: 'Bug', description: '', estimate: null, created: dayOf(2026, 1, 10), updated: dayOf(2026, 3, 1) }),
   child({ key: key('TD-131'), updated: dayOf(2026, 5, 1), created: dayOf(2025, 9, 1) }),
-  child({ key: key('TD-136'), bucket: 'in-progress', issueType: 'Task' }),
+  child({ key: key('TD-136'), bucket: 'in-progress', issueType: 'Task', sprintEnd: dayOf(2027, 1, 9) }),
   child({ key: key('TD-150'), issueType: 'Task', labels: ['keep'], updated: dayOf(2026, 3, 1), created: dayOf(2026, 1, 1) }),
   child({ key: key('TD-160'), bucket: 'done' }),
 ];

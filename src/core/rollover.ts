@@ -110,6 +110,7 @@ const planPeriod = (snapshot: RolloverSnapshot, period: PeriodRecord): readonly 
   if (next !== null && !period.chained) {
     return [{ kind: 'link-epics', earlier: period.period, later: next }];
   }
+  const closes = (end + config.reviewDays) as Day;
   if (period.cart === null) {
     return [
       {
@@ -119,6 +120,7 @@ const planPeriod = (snapshot: RolloverSnapshot, period: PeriodRecord): readonly 
           period: period.period,
           epic: period.epic,
           today: snapshot.today,
+          windowCloses: closes,
           overrides: config.overrides,
           children: snapshot.children.filter((child) => child.parent === period.epic),
           related: snapshot.related,
@@ -128,7 +130,6 @@ const planPeriod = (snapshot: RolloverSnapshot, period: PeriodRecord): readonly 
       },
     ];
   }
-  const closes = (end + config.reviewDays) as Day;
   if (!hasMilestone(period, 'notified')) {
     return notifyOps(snapshot, period, period.cart, nextName, closes);
   }
