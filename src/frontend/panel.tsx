@@ -129,6 +129,7 @@ const WeedingCart = ({ view, cart, reload }: CartProps) => {
         failure = result.kind === 'failed' ? result.message : `Couldn't apply ${result.problems.map((each) => each.key).join(', ')}.`;
       }
     }
+    await reload();
     setProgress(null);
     setDrafts(new Map());
     setSelected(new Set());
@@ -137,7 +138,6 @@ const WeedingCart = ({ view, cart, reload }: CartProps) => {
         ? { kind: 'success', text: `Applied ${plural(applied, 'decision')}. ${plural(weeded, 'ticket')} closed.` }
         : { kind: 'error', text: `Applied ${plural(applied, 'decision')}. ${failure}` },
     );
-    await reload();
   };
 
   const rows = shown.map((row) => {
