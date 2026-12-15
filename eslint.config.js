@@ -22,7 +22,7 @@ export default tseslint.config(
     rules: {
       'no-restricted-imports': [
         'error',
-        { patterns: [{ group: ['@forge/*', 'zod', 'react', '../*'], message: 'The core is pure: no I/O, frameworks or shell imports.' }] },
+        { patterns: [{ group: ['@forge/*', 'react', '../*'], message: 'The core is pure: no I/O, frameworks or shell imports.' }] },
       ],
       'no-restricted-syntax': [
         'error',
