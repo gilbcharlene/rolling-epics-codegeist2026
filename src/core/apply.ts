@@ -94,7 +94,7 @@ const problemOf = (
 const approvedBy = (approver: string): readonly AdfInline[] => [text(' Approved by '), mention(approver), text('.')];
 
 const reporterNote = (item: CartItem, approver: string): readonly AdfInline[] =>
-  item.reporter === approver ? [] : [text(' Reporter: '), mention(item.reporter), text('.')];
+  item.reporter === approver || item.reporter === '' ? [] : [text(' Reporter: '), mention(item.reporter), text('.')];
 
 const weedOps = (item: CartItem, reason: Signal, input: ApplyInput, label: string): readonly PlanOp[] => {
   const comment: PlanOp = {

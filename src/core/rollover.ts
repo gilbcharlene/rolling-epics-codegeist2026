@@ -1,5 +1,5 @@
 import { doc, mention, paragraph, text } from './adf';
-import { buildCart, type Cart } from './cart';
+import { buildCart, type Cart, type CartInput } from './cart';
 import { epicName, formatDay, nextPeriod, periodLabel, periodRange } from './period';
 import {
   decisionFor,
@@ -25,6 +25,31 @@ export type RolloverSnapshot = {
 };
 
 const maxSteps = 10_000;
+
+export const cartInputFor = (snapshot: RolloverSnapshot, period: PeriodRecord): CartInput => {
+  const { config } = snapshot.record;
+  const { cadence } = config.series;
+  return {
+    cadence,
+    period: period.period,
+    epic: period.epic,
+    today: snapshot.today,
+    windowCloses: (periodRange(cadence, period.period).end + config.reviewDays) as Day,
+    overrides: config.overrides,
+    children: snapshot.children.filter((child) => child.parent === period.epic),
+    related: snapshot.related,
+    history: rolloverHistory(snapshot.record),
+    agentSignals: snapshot.agentSignals,
+  };
+};
+
+export const periodsNeedingCart = (snapshot: RolloverSnapshot): readonly PeriodRecord[] =>
+  snapshot.record.periods.filter(
+    (period) =>
+      period.cart === null &&
+      !hasMilestone(period, 'closed') &&
+      snapshot.today >= periodRange(snapshot.record.config.series.cadence, period.period).end,
+  );
 
 const undecidedCount = (period: PeriodRecord, cart: Cart): number =>
   cart.items.filter((item) => decisionFor(period, item.key) === undefined).length;
@@ -115,18 +140,7 @@ const planPeriod = (snapshot: RolloverSnapshot, period: PeriodRecord): readonly 
     return [
       {
         kind: 'store-cart',
-        cart: buildCart({
-          cadence,
-          period: period.period,
-          epic: period.epic,
-          today: snapshot.today,
-          windowCloses: closes,
-          overrides: config.overrides,
-          children: snapshot.children.filter((child) => child.parent === period.epic),
-          related: snapshot.related,
-          history: rolloverHistory(snapshot.record),
-          agentSignals: snapshot.agentSignals,
-        }),
+        cart: buildCart(cartInputFor(snapshot, period)),
       },
     ];
   }
@@ -143,7 +157,7 @@ const planPeriod = (snapshot: RolloverSnapshot, period: PeriodRecord): readonly 
   return [];
 };
 
-const planStep = (snapshot: RolloverSnapshot): readonly PlanOp[] => {
+export const planStep = (snapshot: RolloverSnapshot): readonly PlanOp[] => {
   const open = snapshot.record.periods
     .filter((period) => !hasMilestone(period, 'closed'))
     .toSorted((left, right) => left.period - right.period);

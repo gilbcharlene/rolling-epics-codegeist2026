@@ -1,0 +1,228 @@
+import api, { route, type Route } from '@forge/api';
+import { z } from 'zod';
+import type { AdfDoc } from '../core/adf';
+import type { Child } from '../core/record';
+import { toIssueKey, type IssueKey, type Ticket } from '../core/types';
+import { baseFields, fieldIdsOf, fieldListSchema, toChild, toTicket, type FieldIds } from './mapping';
+import { JiraRequestError, RateLimitedError, type CloseResult, type IssueLinkKind, type JiraPort } from './ports';
+
+type Method = 'GET' | 'POST' | 'PUT';
+export type JiraResponse = {
+  readonly status: number;
+  readonly ok: boolean;
+  readonly headers: { get(name: string): string | null };
+  text(): Promise<string>;
+};
+export type Requester = (path: Route, init: { method: Method; headers: Record<string, string>; body?: string }) => Promise<JiraResponse>;
+type Sleep = (ms: number) => Promise<void>;
+
+const maxAttempts = 4;
+const maxChildren = 1000;
+
+const searchPageSchema = z.object({ issues: z.array(z.unknown()), nextPageToken: z.string().optional() });
+const createdSchema = z.object({ key: z.string() });
+const epicSourceSchema = z.object({
+  fields: z.object({
+    project: z.object({ id: z.string() }),
+    issuetype: z.object({ id: z.string() }),
+    description: z.unknown().optional(),
+    assignee: z.object({ accountId: z.string() }).nullish(),
+    reporter: z.object({ accountId: z.string() }).nullish(),
+    components: z.array(z.object({ id: z.string() })).nullish(),
+    labels: z.array(z.string()).nullish(),
+    fixVersions: z.array(z.object({ id: z.string() })).nullish(),
+  }),
+});
+const statusSchema = z.object({ fields: z.object({ status: z.object({ statusCategory: z.object({ key: z.string() }) }) }) });
+const transitionsSchema = z.object({
+  transitions: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      to: z.object({ name: z.string(), statusCategory: z.object({ key: z.string() }) }),
+      fields: z
+        .record(z.string(), z.object({ allowedValues: z.array(z.object({ id: z.string(), name: z.string() })).optional() }))
+        .optional(),
+    }),
+  ),
+});
+
+const wontDo = /won'?t\s*do/i;
+
+const jqlString = (value: string): string => `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
+
+export const forgeRequester: Requester = (path, init) => api.asApp().requestJira(path, init);
+
+const realSleep: Sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export class ForgeJira implements JiraPort {
+  private fieldIds: Promise<FieldIds> | null = null;
+
+  constructor(
+    private readonly request: Requester = forgeRequester,
+    private readonly sleep: Sleep = realSleep,
+  ) {}
+
+  private async call(operation: string, path: Route, method: Method, body?: unknown): Promise<unknown> {
+    for (let attempt = 1; ; attempt += 1) {
+      const response = await this.request(path, {
+        method,
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      if (response.status === 429 || response.status === 503) {
+        const retryAfter = Number(response.headers.get('Retry-After') ?? '') || 2 ** attempt;
+        if (attempt >= maxAttempts) {
+          throw new RateLimitedError(retryAfter);
+        }
+        await this.sleep(retryAfter * 1000);
+        continue;
+      }
+      if (!response.ok) {
+        throw new JiraRequestError(response.status, operation);
+      }
+      const text = await response.text();
+      return text === '' ? null : (JSON.parse(text) as unknown);
+    }
+  }
+
+  private fields(): Promise<FieldIds> {
+    this.fieldIds ??= this.call('fields', route`/rest/api/3/field`, 'GET').then((raw) => fieldIdsOf(fieldListSchema.parse(raw)));
+    return this.fieldIds;
+  }
+
+  private async search(jql: string): Promise<{ readonly raws: readonly unknown[]; readonly ids: FieldIds }> {
+    const ids = await this.fields();
+    const fields = [...baseFields, ...(ids.sprint === null ? [] : [ids.sprint]), ...(ids.storyPoints === null ? [] : [ids.storyPoints])];
+    const raws: unknown[] = [];
+    let nextPageToken: string | undefined;
+    do {
+      const page = searchPageSchema.parse(
+        await this.call('search', route`/rest/api/3/search/jql`, 'POST', {
+          jql,
+          fields,
+          maxResults: 100,
+          ...(nextPageToken === undefined ? {} : { nextPageToken }),
+        }),
+      );
+      raws.push(...page.issues);
+      nextPageToken = page.nextPageToken;
+    } while (nextPageToken !== undefined && raws.length < maxChildren);
+    return { raws, ids };
+  }
+
+  async children(epics: readonly IssueKey[], timeZone: string): Promise<readonly Child[]> {
+    if (epics.length === 0) {
+      return [];
+    }
+    const { raws, ids } = await this.search(`parent in (${epics.join(', ')}) ORDER BY Rank ASC`);
+    return raws.flatMap((raw) => {
+      const mapped = toTicket(raw, ids, timeZone);
+      const child = mapped === null ? null : toChild(mapped);
+      return child === null ? [] : [child];
+    });
+  }
+
+  async issues(keys: readonly IssueKey[], timeZone: string): Promise<readonly Ticket[]> {
+    if (keys.length === 0) {
+      return [];
+    }
+    const { raws, ids } = await this.search(`key in (${keys.join(', ')})`);
+    return raws.flatMap((raw) => {
+      const mapped = toTicket(raw, ids, timeZone);
+      return mapped === null ? [] : [mapped.ticket];
+    });
+  }
+
+  async findEpic(project: string, summary: string): Promise<IssueKey | null> {
+    const page = searchPageSchema.parse(
+      await this.call('find epic', route`/rest/api/3/search/jql`, 'POST', {
+        jql: `project = ${jqlString(project)} AND issuetype = Epic AND summary ~ ${jqlString(summary)} ORDER BY created DESC`,
+        fields: ['summary'],
+        maxResults: 20,
+      }),
+    );
+    const match = z
+      .array(z.object({ key: z.string(), fields: z.object({ summary: z.string() }) }))
+      .parse(page.issues)
+      .find((issue) => issue.fields.summary === summary);
+    return match === undefined ? null : toIssueKey(match.key);
+  }
+
+  async createEpicFrom(from: IssueKey, summary: string): Promise<IssueKey> {
+    const source = epicSourceSchema.parse(
+      await this.call(
+        'read epic',
+        route`/rest/api/3/issue/${from}?fields=project,issuetype,description,assignee,reporter,components,labels,fixVersions`,
+        'GET',
+      ),
+    ).fields;
+    const fields = {
+      project: { id: source.project.id },
+      issuetype: { id: source.issuetype.id },
+      summary,
+      ...(source.description === undefined || source.description === null ? {} : { description: source.description }),
+      ...(source.assignee ? { assignee: { accountId: source.assignee.accountId } } : {}),
+      ...(source.components && source.components.length > 0 ? { components: source.components.map(({ id }) => ({ id })) } : {}),
+      ...(source.labels && source.labels.length > 0 ? { labels: source.labels } : {}),
+      ...(source.fixVersions && source.fixVersions.length > 0 ? { fixVersions: source.fixVersions.map(({ id }) => ({ id })) } : {}),
+    };
+    const reporter = source.reporter ? { reporter: { accountId: source.reporter.accountId } } : {};
+    let created: unknown;
+    try {
+      created = await this.call('create epic', route`/rest/api/3/issue`, 'POST', { fields: { ...fields, ...reporter } });
+    } catch (error) {
+      if (!(error instanceof JiraRequestError) || error.status !== 400 || source.reporter === null || source.reporter === undefined) {
+        throw error;
+      }
+      created = await this.call('create epic', route`/rest/api/3/issue`, 'POST', { fields });
+    }
+    const key = toIssueKey(createdSchema.parse(created).key);
+    if (key === null) {
+      throw new JiraRequestError(500, 'create epic');
+    }
+    return key;
+  }
+
+  async link(kind: IssueLinkKind, from: IssueKey, to: IssueKey): Promise<void> {
+    await this.call('link', route`/rest/api/3/issueLink`, 'POST', {
+      type: { name: kind === 'duplicate' ? 'Duplicate' : 'Relates' },
+      inwardIssue: { key: from },
+      outwardIssue: { key: to },
+    });
+  }
+
+  async comment(issue: IssueKey, body: AdfDoc): Promise<void> {
+    await this.call('comment', route`/rest/api/3/issue/${issue}/comment`, 'POST', { body });
+  }
+
+  async addLabel(issue: IssueKey, label: string): Promise<void> {
+    await this.call('label', route`/rest/api/3/issue/${issue}`, 'PUT', { update: { labels: [{ add: label }] } });
+  }
+
+  async setParent(issue: IssueKey, parent: IssueKey): Promise<void> {
+    await this.call('move', route`/rest/api/3/issue/${issue}`, 'PUT', { fields: { parent: { key: parent } } });
+  }
+
+  async close(issue: IssueKey, preferWontDo: boolean): Promise<CloseResult> {
+    const status = statusSchema.parse(await this.call('read status', route`/rest/api/3/issue/${issue}?fields=status`, 'GET'));
+    if (status.fields.status.statusCategory.key === 'done') {
+      return 'already-done';
+    }
+    const { transitions } = transitionsSchema.parse(
+      await this.call('transitions', route`/rest/api/3/issue/${issue}/transitions?expand=transitions.fields`, 'GET'),
+    );
+    const done = transitions.filter((transition) => transition.to.statusCategory.key === 'done');
+    const preferred = preferWontDo ? done.find((transition) => wontDo.test(transition.name) || wontDo.test(transition.to.name)) : undefined;
+    const chosen = preferred ?? done[0];
+    if (chosen === undefined) {
+      return 'no-transition';
+    }
+    const resolution = preferWontDo ? chosen.fields?.['resolution']?.allowedValues?.find((value) => wontDo.test(value.name)) : undefined;
+    await this.call('transition', route`/rest/api/3/issue/${issue}/transitions`, 'POST', {
+      transition: { id: chosen.id },
+      ...(resolution === undefined ? {} : { fields: { resolution: { id: resolution.id } } }),
+    });
+    return 'closed';
+  }
+}

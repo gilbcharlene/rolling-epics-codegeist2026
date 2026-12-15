@@ -1,0 +1,139 @@
+import type { AdfDoc } from '../../src/core/adf';
+import type { Child } from '../../src/core/record';
+import { toIssueKey, type IssueKey, type Ticket } from '../../src/core/types';
+import type { KeyValue } from '../../src/shell/store';
+import { JiraRequestError, type CloseResult, type IssueLinkKind, type JiraPort, type LlmPort } from '../../src/shell/ports';
+
+export const memoryKeyValue = (): KeyValue & { readonly data: Map<string, unknown> } => {
+  const data = new Map<string, unknown>();
+  return {
+    data,
+    get: (key) => Promise.resolve(structuredClone(data.get(key))),
+    set: (key, value) => {
+      data.set(key, structuredClone(value));
+      return Promise.resolve();
+    },
+    delete: (key) => {
+      data.delete(key);
+      return Promise.resolve();
+    },
+    keysWithPrefix: (prefix) => Promise.resolve([...data.keys()].filter((key) => key.startsWith(prefix))),
+  };
+};
+
+export type FakeIssue = { ticket: Ticket; parent: IssueKey | null; summary: string };
+
+export class FakeJira implements JiraPort {
+  readonly issuesByKey = new Map<IssueKey, FakeIssue>();
+  readonly comments: { issue: IssueKey; body: AdfDoc }[] = [];
+  readonly links: { kind: IssueLinkKind; from: IssueKey; to: IssueKey }[] = [];
+  readonly created: IssueKey[] = [];
+  readonly noDoneTransition = new Set<IssueKey>();
+  failNext: { readonly method: keyof JiraPort; readonly status: number } | null = null;
+  private next = 900;
+
+  add(ticket: Ticket, parent: IssueKey | null): void {
+    this.issuesByKey.set(ticket.key, { ticket, parent, summary: ticket.summary });
+  }
+
+  private guard(method: keyof JiraPort): void {
+    if (this.failNext?.method === method) {
+      const { status } = this.failNext;
+      this.failNext = null;
+      throw new JiraRequestError(status, method);
+    }
+  }
+
+  private issue(key: IssueKey): FakeIssue {
+    const found = this.issuesByKey.get(key);
+    if (found === undefined) {
+      throw new JiraRequestError(404, 'issue');
+    }
+    return found;
+  }
+
+  children(epics: readonly IssueKey[]): Promise<readonly Child[]> {
+    this.guard('children');
+    const wanted = new Set(epics);
+    return Promise.resolve(
+      [...this.issuesByKey.values()].flatMap((each) =>
+        each.parent !== null && wanted.has(each.parent) ? [{ ...each.ticket, parent: each.parent }] : [],
+      ),
+    );
+  }
+
+  issues(keys: readonly IssueKey[]): Promise<readonly Ticket[]> {
+    this.guard('issues');
+    return Promise.resolve(keys.flatMap((key) => {
+      const found = this.issuesByKey.get(key);
+      return found === undefined ? [] : [found.ticket];
+    }));
+  }
+
+  findEpic(_project: string, summary: string): Promise<IssueKey | null> {
+    this.guard('findEpic');
+    return Promise.resolve(this.created.find((key) => this.issuesByKey.get(key)?.summary === summary) ?? null);
+  }
+
+  createEpicFrom(from: IssueKey, summary: string): Promise<IssueKey> {
+    this.guard('createEpicFrom');
+    const source = this.issue(from);
+    this.next += 1;
+    const key = toIssueKey(`TD-${String(this.next)}`);
+    if (key === null) {
+      throw new Error('bad key');
+    }
+    this.add({ ...source.ticket, key, summary, bucket: 'not-started' }, null);
+    this.created.push(key);
+    return Promise.resolve(key);
+  }
+
+  link(kind: IssueLinkKind, from: IssueKey, to: IssueKey): Promise<void> {
+    this.guard('link');
+    this.links.push({ kind, from, to });
+    return Promise.resolve();
+  }
+
+  comment(issue: IssueKey, body: AdfDoc): Promise<void> {
+    this.guard('comment');
+    this.comments.push({ issue, body });
+    return Promise.resolve();
+  }
+
+  addLabel(issue: IssueKey, label: string): Promise<void> {
+    this.guard('addLabel');
+    const found = this.issue(issue);
+    found.ticket = { ...found.ticket, labels: [...found.ticket.labels, label] };
+    return Promise.resolve();
+  }
+
+  setParent(issue: IssueKey, parent: IssueKey): Promise<void> {
+    this.guard('setParent');
+    this.issue(issue).parent = parent;
+    return Promise.resolve();
+  }
+
+  close(issue: IssueKey): Promise<CloseResult> {
+    this.guard('close');
+    const found = this.issue(issue);
+    if (found.ticket.bucket === 'done') {
+      return Promise.resolve('already-done');
+    }
+    if (this.noDoneTransition.has(issue)) {
+      return Promise.resolve('no-transition');
+    }
+    found.ticket = { ...found.ticket, bucket: 'done' };
+    return Promise.resolve('closed');
+  }
+}
+
+export const fixedLlm = (reply: string | Error): LlmPort & { readonly calls: string[] } => {
+  const calls: string[] = [];
+  return {
+    calls,
+    complete: (prompt) => {
+      calls.push(prompt.user);
+      return reply instanceof Error ? Promise.reject(reply) : Promise.resolve(reply);
+    },
+  };
+};

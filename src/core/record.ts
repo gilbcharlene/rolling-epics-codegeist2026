@@ -68,3 +68,9 @@ export const rolloverHistory = (record: SeriesRecord): ReadonlyMap<IssueKey, Rol
 
 export const decisionFor = (period: PeriodRecord, key: IssueKey): AppliedDecision | undefined =>
   period.decisions.find((each) => each.key === key);
+
+export const startSeries = (config: RollingConfig, epic: IssueKey): SeriesRecord => ({
+  config,
+  periods: [{ period: config.series.first, epic, chained: false, cart: null, decisions: [], milestones: [] }],
+  rollovers: [],
+});
