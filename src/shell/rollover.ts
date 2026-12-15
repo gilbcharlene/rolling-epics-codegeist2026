@@ -68,7 +68,7 @@ export const runRollover = async (deps: RolloverDeps, seriesId: string, todayOve
   let snapshot = await withJudgment(deps, loaded);
   let current = series;
   let count = 0;
-  const execute = { jira: deps.jira, store: deps.store, todayIso: isoOfDay(today) };
+  const execute = { jira: deps.jira, store: deps.store, todayIso: isoOfDay(today), journal: current.id, notice: true };
   for (let step = 0; step < maxSteps; step += 1) {
     const ops = planStep(snapshot);
     if (ops.length === 0) {

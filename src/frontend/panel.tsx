@@ -1,72 +1,438 @@
 import { invoke } from '@forge/bridge';
-import ForgeReconciler, { Button, ButtonGroup, Inline, SectionMessage, Spinner, Stack, Text } from '@forge/react';
+import ForgeReconciler, {
+  Box,
+  Button,
+  ButtonGroup,
+  Checkbox,
+  DynamicTable,
+  Inline,
+  Link,
+  Lozenge,
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+  ModalTitle,
+  ModalTransition,
+  ProgressBar,
+  SectionMessage,
+  Select,
+  Spinner,
+  Stack,
+  Tag,
+  TagGroup,
+  Text,
+} from '@forge/react';
 import { useCallback, useEffect, useState } from 'react';
 import { z } from 'zod';
+import { choiceLabels, decisionSummary, filterCounts, filterLabels, filters, shownRows, type Choice, type Filter } from '../core/cartview';
+import {
+  applyResultSchema,
+  panelResponseSchema,
+  type PanelView,
+} from '../shared/views';
 
-const periodSchema = z.object({
-  epic: z.string(),
-  label: z.string(),
-  milestones: z.string(),
-  cart: z.number().nullable(),
-  weeds: z.number().nullable(),
-  agentReasons: z.number().nullable(),
-});
+type Rolling = Extract<PanelView, { kind: 'rolling' }>;
+type CartView = NonNullable<Rolling['cart']>;
 
-const statusSchema = z.object({
-  dev: z.boolean(),
-  rolling: z.boolean(),
-  failure: z.string().nullable(),
-  periods: z.array(periodSchema),
-});
+const batchSize = 10;
 
-const runSchema = z.object({ ok: z.boolean(), today: z.string().optional() });
+const devResultSchema = z.object({ today: z.string().optional() });
 
-type PeriodStatus = z.infer<typeof periodSchema>;
-type Status = z.infer<typeof statusSchema>;
+const isChoice = (value: unknown): value is Choice => value === 'roll-over' || value === 'stay' || value === 'weed';
 
-const periodLine = (period: PeriodStatus): string =>
-  [
-    `${period.epic} · ${period.label}`,
-    period.milestones === '' ? 'open' : period.milestones,
-    period.cart === null ? 'no cart' : `cart ${String(period.cart)} (${String(period.weeds ?? 0)} weed, ${String(period.agentReasons ?? 0)} agent reasons)`,
-  ].join(' · ');
+const valueOf = (option: unknown): unknown =>
+  typeof option === 'object' && option !== null && 'value' in option ? option.value : undefined;
+
+const choiceAppearance = (choice: Choice) => (choice === 'weed' ? 'removed' : 'success');
+
+const statusAppearance = (status: string) => (/progress|review/i.test(status) ? 'inprogress' : 'default');
+
+const plural = (count: number, word: string) => `${String(count)} ${word}${count === 1 ? '' : 's'}`;
+
+const head = {
+  cells: [
+    { key: 'select', content: '', width: 4 },
+    { key: 'ticket', content: 'Ticket', width: 30 },
+    { key: 'history', content: 'History', width: 10 },
+    { key: 'why', content: "Why it's in the cart (MUSTIE)", width: 26 },
+    { key: 'recommendation', content: 'Recommendation', width: 13 },
+    { key: 'decision', content: 'Your decision', width: 17 },
+  ],
+};
+
+type CartProps = { readonly view: Rolling; readonly cart: CartView; readonly reload: () => Promise<void> };
+
+const WeedingCart = ({ view, cart, reload }: CartProps) => {
+  const [filter, setFilter] = useState<Filter>('all');
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, Choice>>(new Map());
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [bulk, setBulk] = useState<Choice>('roll-over');
+  const [confirming, setConfirming] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [outcome, setOutcome] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+
+  const open = cart.rows.filter((row) => row.applied === null);
+  const shown = shownRows(cart.rows, filter);
+  const selectable = shown.filter((row) => row.applied === null);
+  const counts = filterCounts(cart.rows);
+  const decided = open.filter((row) => drafts.has(row.key)).length;
+  const appliedCount = cart.rows.length - open.length;
+  const allSelected = selectable.length > 0 && selectable.every((row) => selected.has(row.key));
+
+  const decide = (entries: readonly (readonly [string, Choice])[]) => {
+    setDrafts((current) => {
+      const next = new Map(current);
+      for (const [key, choice] of entries) {
+        const row = cart.rows.find((each) => each.key === key);
+        if (row?.applied === null && row.choices.includes(choice)) {
+          next.set(key, choice);
+        }
+      }
+      return next;
+    });
+  };
+
+  const toggle = (key: string) => {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  };
+
+  const toggleAll = () => {
+    setSelected(allSelected ? new Set() : new Set(selectable.map((row) => row.key)));
+  };
+
+  const apply = async () => {
+    setConfirming(false);
+    const choices = open.flatMap((row) => {
+      const choice = drafts.get(row.key);
+      return choice === undefined ? [] : [{ key: row.key, choice }];
+    });
+    const weeded = choices.filter((each) => each.choice === 'weed').length;
+    setProgress({ done: 0, total: choices.length });
+    let applied = 0;
+    let failure: string | null = null;
+    for (let start = 0; start < choices.length && failure === null; start += batchSize) {
+      const batch = choices.slice(start, start + batchSize);
+      const result = applyResultSchema.parse(await invoke('applyCart', { choices: batch }));
+      if (result.kind === 'applied') {
+        applied += result.count;
+        setProgress({ done: applied, total: choices.length });
+      } else {
+        failure = result.kind === 'failed' ? result.message : `Couldn't apply ${result.problems.map((each) => each.key).join(', ')}.`;
+      }
+    }
+    setProgress(null);
+    setDrafts(new Map());
+    setSelected(new Set());
+    setOutcome(
+      failure === null
+        ? { kind: 'success', text: `Applied ${plural(applied, 'decision')}. ${plural(weeded, 'ticket')} closed.` }
+        : { kind: 'error', text: `Applied ${plural(applied, 'decision')}. ${failure}` },
+    );
+    await reload();
+  };
+
+  const rows = shown.map((row) => {
+    const draft = drafts.get(row.key);
+    const options = row.choices.map((choice) => ({ label: choiceLabels[choice], value: choice }));
+    return {
+      key: row.key,
+      cells: [
+        {
+          key: 'select',
+          content:
+            row.applied === null ? (
+              <Checkbox isChecked={selected.has(row.key)} onChange={() => { toggle(row.key); }} label="" id={`select-${row.key}`} />
+            ) : (
+              ''
+            ),
+        },
+        {
+          key: 'ticket',
+          content: (
+            <Stack space="space.050">
+              <Inline space="space.075" shouldWrap>
+                <Link href={`${view.siteUrl}/browse/${row.key}`} openNewTab>
+                  {row.key}
+                </Link>
+                <Text>{row.summary}</Text>
+              </Inline>
+              <Inline space="space.075" alignBlock="center">
+                <Text size="small" color="color.text.subtle">
+                  {row.issueType}
+                </Text>
+                <Lozenge appearance={statusAppearance(row.status)}>{row.status}</Lozenge>
+              </Inline>
+            </Stack>
+          ),
+        },
+        { key: 'history', content: <Text size="small">{row.history}</Text> },
+        {
+          key: 'why',
+          content: (
+            <Stack space="space.050">
+              {row.tags.length > 0 ? (
+                <TagGroup>
+                  {row.tags.map((tag) => (
+                    <Tag key={tag.letter} text={tag.byAgent ? `${tag.name} · AI` : tag.name} />
+                  ))}
+                </TagGroup>
+              ) : null}
+              <Text size="small">{row.why}</Text>
+            </Stack>
+          ),
+        },
+        {
+          key: 'recommendation',
+          content: (
+            <Stack space="space.050" alignInline="start">
+              <Lozenge appearance={choiceAppearance(row.recommended)}>{choiceLabels[row.recommended]}</Lozenge>
+              {row.applied === null && draft !== row.recommended ? (
+                <Button appearance="subtle" spacing="compact" onClick={() => { decide([[row.key, row.recommended]]); }}>
+                  Accept
+                </Button>
+              ) : null}
+            </Stack>
+          ),
+        },
+        {
+          key: 'decision',
+          content:
+            row.applied === null ? (
+              <Select
+                spacing="compact"
+                placeholder="Choose…"
+                options={options}
+                value={options.find((option) => option.value === draft) ?? null}
+                onChange={(option: unknown) => {
+                  const value = valueOf(option);
+                  if (isChoice(value)) {
+                    decide([[row.key, value]]);
+                  }
+                }}
+              />
+            ) : (
+              <Lozenge appearance={choiceAppearance(row.applied)}>
+                {`${choiceLabels[row.applied]} · applied`}
+              </Lozenge>
+            ),
+        },
+      ],
+    };
+  });
+
+  const bulkOptions = (['stay', 'roll-over', 'weed'] as const).map((choice) => ({ label: choiceLabels[choice], value: choice }));
+  const summary = decisionSummary(new Map(open.flatMap((row) => {
+    const choice = drafts.get(row.key);
+    return choice === undefined ? [] : [[row.key, choice] as const];
+  })));
+  const undecided = open.length - decided;
+
+  return (
+    <Stack space="space.200">
+      {outcome === null ? (
+        <SectionMessage appearance="information" title={`Review window closes ${cart.closesOn} (${plural(cart.daysLeft, 'day')} left).`}>
+          <Text>{cart.next === null ? "Anything you don't decide stays open." : `Anything you don't decide rolls over to ${cart.next}.`}</Text>
+        </SectionMessage>
+      ) : (
+        <SectionMessage appearance={outcome.kind}>
+          <Text>{outcome.text}</Text>
+        </SectionMessage>
+      )}
+
+      <ButtonGroup label="Filter by recommendation">
+        {filters.map((each) => (
+          <Button key={each} isSelected={filter === each} onClick={() => { setFilter(each); }}>
+            {`${filterLabels[each]} ${String(counts[each])}`}
+          </Button>
+        ))}
+      </ButtonGroup>
+
+      <Inline spread="space-between" alignBlock="center" shouldWrap space="space.100">
+        <Inline space="space.150" alignBlock="center">
+          <Checkbox id="select-all" label="Select all" isChecked={allSelected} onChange={toggleAll} />
+          <Text>{`${String(decided + appliedCount)} of ${String(cart.rows.length)} decided`}</Text>
+          <Box xcss={{ width: '120px' }}>
+            <ProgressBar ariaLabel="Decided" value={cart.rows.length === 0 ? 0 : (decided + appliedCount) / cart.rows.length} />
+          </Box>
+        </Inline>
+        {selected.size > 0 ? (
+          <Inline space="space.100" alignBlock="center">
+            <Text>{`${String(selected.size)} selected`}</Text>
+            <Text>Set to</Text>
+            <Select
+              spacing="compact"
+              options={bulkOptions}
+              value={bulkOptions.find((option) => option.value === bulk)}
+              onChange={(option: unknown) => {
+                const value = valueOf(option);
+                if (isChoice(value)) {
+                  setBulk(value);
+                }
+              }}
+            />
+            <Button
+              onClick={() => {
+                decide([...selected].map((key) => [key, bulk] as const));
+                setSelected(new Set());
+              }}
+            >
+              Apply to selected
+            </Button>
+          </Inline>
+        ) : (
+          <Button isDisabled={open.length === 0} onClick={() => { decide(open.map((row) => [row.key, row.recommended] as const)); }}>
+            Accept all recommendations
+          </Button>
+        )}
+      </Inline>
+
+      <DynamicTable head={head} rows={rows} emptyView={<Text>No tickets here.</Text>} />
+
+      {progress === null ? (
+        <Inline alignInline="end">
+          <Button appearance="primary" isDisabled={decided === 0} onClick={() => { setConfirming(true); }}>
+            {decided === 0 ? 'Review and apply' : `Review and apply ${plural(decided, 'decision')}`}
+          </Button>
+        </Inline>
+      ) : (
+        <Inline space="space.100" alignBlock="center" alignInline="end">
+          <Spinner size="small" />
+          <Text>{`Applying ${String(progress.done)} of ${String(progress.total)}…`}</Text>
+        </Inline>
+      )}
+
+      <ModalTransition>
+        {confirming ? (
+          <Modal onClose={() => { setConfirming(false); }}>
+            <ModalHeader>
+              <ModalTitle>{`Apply ${plural(decided, 'decision')}?`}</ModalTitle>
+            </ModalHeader>
+            <ModalBody>
+              <Stack space="space.100">
+                {summary.map((each) => (
+                  <Inline key={each.choice} spread="space-between">
+                    <Lozenge appearance={choiceAppearance(each.choice)}>{choiceLabels[each.choice]}</Lozenge>
+                    <Text weight="semibold">{String(each.count)}</Text>
+                  </Inline>
+                ))}
+                {undecided > 0 ? (
+                  <Inline spread="space-between">
+                    <Lozenge appearance="success">Undecided → roll over</Lozenge>
+                    <Text weight="semibold">{String(undecided)}</Text>
+                  </Inline>
+                ) : null}
+                <Text>Each ticket gets a comment recording the decision, its MUSTIE reason and you as approver. Weeded tickets are closed.</Text>
+              </Stack>
+            </ModalBody>
+            <ModalFooter>
+              <Button appearance="subtle" onClick={() => { setConfirming(false); }}>
+                Back
+              </Button>
+              <Button appearance="primary" onClick={() => void apply()}>
+                Apply decisions
+              </Button>
+            </ModalFooter>
+          </Modal>
+        ) : null}
+      </ModalTransition>
+    </Stack>
+  );
+};
+
+const DevControls = ({ rolling, reload }: { readonly rolling: boolean; readonly reload: () => Promise<void> }) => {
+  const [message, setMessage] = useState('');
+  const run = async (key: string, payload?: Record<string, string>) => {
+    const result = await invoke(key, payload);
+    const parsed = devResultSchema.safeParse(result);
+    const today = parsed.success ? (parsed.data.today ?? null) : null;
+    setMessage(today === null ? 'Done.' : `Queued for ${today}. Refresh in a minute.`);
+    await reload();
+  };
+  return (
+    <Inline space="space.100" alignBlock="center" shouldWrap>
+      <Lozenge appearance="new">Dev</Lozenge>
+      {rolling ? null : <Button spacing="compact" onClick={() => void run('devMakeRolling')}>Make rolling (dev)</Button>}
+      {rolling ? <Button spacing="compact" onClick={() => void run('devRollOverNow', { stage: 'end' })}>Roll over now</Button> : null}
+      {rolling ? <Button spacing="compact" onClick={() => void run('devRollOverNow', { stage: 'close' })}>Close window now</Button> : null}
+      <Button spacing="compact" appearance="subtle" onClick={() => void reload()}>Refresh</Button>
+      {message === '' ? null : <Text size="small">{message}</Text>}
+    </Inline>
+  );
+};
+
+const SeriesLine = ({ view }: { readonly view: Rolling }) => (
+  <Inline space="space.075" alignBlock="center" shouldWrap>
+    <Lozenge appearance="information">{`Rolling · ${view.cadence}`}</Lozenge>
+    {view.chain.map((link, index) => (
+      <Inline key={link.epic} space="space.075" alignBlock="center">
+        {index > 0 ? <Text>→</Text> : null}
+        {link.current ? (
+          <Text weight="semibold">{link.label}</Text>
+        ) : (
+          <Link href={`${view.siteUrl}/browse/${link.epic}`}>{link.label}</Link>
+        )}
+      </Inline>
+    ))}
+  </Inline>
+);
 
 const App = () => {
-  const [status, setStatus] = useState<Status | null>(null);
-  const [message, setMessage] = useState('');
+  const [state, setState] = useState<{ dev: boolean; view: PanelView } | null>(null);
+  const [error, setError] = useState(false);
 
-  const refresh = useCallback(async () => {
-    setStatus(statusSchema.parse(await invoke('devStatus')));
+  const reload = useCallback(async () => {
+    try {
+      setState(panelResponseSchema.parse(await invoke('getPanel')));
+      setError(false);
+    } catch {
+      setError(true);
+    }
   }, []);
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    void reload();
+  }, [reload]);
 
-  const run = async (key: string, payload?: Record<string, string>) => {
-    const result = runSchema.parse(await invoke(key, payload));
-    setMessage(result.ok ? (result.today === undefined ? 'Done.' : `Queued for ${result.today}. Refresh in a minute.`) : 'Not available.');
-    await refresh();
-  };
-
-  if (status === null) {
+  if (error) {
+    return (
+      <SectionMessage appearance="error">
+        <Text>Couldn't load the Rolling Epic panel. Try again.</Text>
+      </SectionMessage>
+    );
+  }
+  if (state === null) {
     return <Spinner />;
   }
+  const { dev, view } = state;
+  if (view.kind === 'not-rolling') {
+    return (
+      <Stack space="space.150">
+        <Text>Not rolling. Use Make rolling in the ••• menu.</Text>
+        {dev ? <DevControls rolling={false} reload={reload} /> : null}
+      </Stack>
+    );
+  }
   return (
-    <Stack space="space.150">
-      {status.periods.length === 0 ? <Text>Not rolling.</Text> : status.periods.map((period) => <Text key={period.epic}>{periodLine(period)}</Text>)}
-      {status.failure === null ? null : <SectionMessage appearance="error"><Text>{`Last run failed: ${status.failure}`}</Text></SectionMessage>}
-      {status.dev ? (
-        <Inline space="space.100" alignBlock="center">
-          <ButtonGroup>
-            {status.rolling ? null : <Button onClick={() => void run('devMakeRolling')}>Make rolling (dev)</Button>}
-            {status.rolling ? <Button onClick={() => void run('devRollOverNow', { stage: 'end' })}>Roll over now</Button> : null}
-            {status.rolling ? <Button onClick={() => void run('devRollOverNow', { stage: 'close' })}>Close window now</Button> : null}
-            <Button appearance="subtle" onClick={() => void refresh()}>Refresh</Button>
-          </ButtonGroup>
-        </Inline>
-      ) : null}
-      {message === '' ? null : <Text>{message}</Text>}
+    <Stack space="space.200">
+      <SeriesLine view={view} />
+      {view.failure === null ? null : (
+        <SectionMessage appearance="warning">
+          <Text>{`The last rollover stopped at an error (${view.failure}). It retries on the next daily run.`}</Text>
+        </SectionMessage>
+      )}
+      {view.closed ? <Text>Review window closed.</Text> : null}
+      {view.nextCartOn === null ? null : <Text>{`Weeding Cart is ready on ${view.nextCartOn}.`}</Text>}
+      {view.cart === null ? null : <WeedingCart view={view} cart={view.cart} reload={reload} />}
+      {dev ? <DevControls rolling reload={reload} /> : null}
     </Stack>
   );
 };

@@ -4,6 +4,10 @@ import type { Cart } from '../core/cart';
 import type { Child, SeriesRecord } from '../core/record';
 import type { IssueKey, Ticket } from '../core/types';
 
+export type ClosePreference = { readonly kind: 'wont-do' } | { readonly kind: 'status'; readonly name: string | null };
+
+export type EpicInfo = { readonly summary: string; readonly reporter: string | null };
+
 export type CloseResult = 'closed' | 'already-done' | 'no-transition';
 
 export type IssueLinkKind = 'relates' | 'duplicate';
@@ -17,7 +21,11 @@ export interface JiraPort {
   comment(issue: IssueKey, body: AdfDoc): Promise<void>;
   addLabel(issue: IssueKey, label: string): Promise<void>;
   setParent(issue: IssueKey, parent: IssueKey): Promise<void>;
-  close(issue: IssueKey, preferWontDo: boolean): Promise<CloseResult>;
+  close(issue: IssueKey, prefer: ClosePreference): Promise<CloseResult>;
+  epicInfo(issue: IssueKey): Promise<EpicInfo>;
+  rename(issue: IssueKey, summary: string): Promise<void>;
+  doneStatuses(issue: IssueKey): Promise<readonly string[]>;
+  statuses(keys: readonly IssueKey[]): Promise<ReadonlyMap<IssueKey, string>>;
 }
 
 export type FailureNotice = { readonly code: string; readonly on: string };

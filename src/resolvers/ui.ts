@@ -1,0 +1,52 @@
+import { z } from 'zod';
+import { toIssueKey, type IssueKey } from '../core/types';
+import { applyPayloadSchema, makeRollingPayloadSchema } from '../shared/views';
+import { ForgeJira, userRequester } from '../shell/jira';
+import { KvsStore } from '../shell/store';
+import { applyChoices, makeRolling, panelView, setupInfo, type UiDeps } from '../shell/ui';
+
+export const uiContextSchema = z.object({
+  accountId: z.string(),
+  siteUrl: z.string().optional(),
+  timezone: z.string().optional(),
+  environmentType: z.string().optional(),
+  extension: z.object({ issue: z.object({ key: z.string() }) }),
+});
+
+type UiContext = z.infer<typeof uiContextSchema>;
+
+const epicOf = (context: UiContext): IssueKey => {
+  const key = toIssueKey(context.extension.issue.key);
+  if (key === null) {
+    throw new Error('Not an issue key');
+  }
+  return key;
+};
+
+const depsFor = (context: UiContext): UiDeps => ({
+  jira: new ForgeJira(userRequester),
+  store: new KvsStore(),
+  now: Date.now(),
+  timeZone: context.timezone ?? 'UTC',
+});
+
+export const getSetup = (context: UiContext) => setupInfo(depsFor(context), epicOf(context));
+
+export const submitSetup = (context: UiContext, payload: unknown) => {
+  const { form, closeStatus } = makeRollingPayloadSchema.parse(payload);
+  return makeRolling(depsFor(context), {
+    epic: epicOf(context),
+    form,
+    closeStatus,
+    approver: context.accountId,
+    siteUrl: context.siteUrl ?? '',
+  });
+};
+
+export const getPanel = async (context: UiContext) => ({
+  dev: context.environmentType?.toUpperCase() === 'DEVELOPMENT',
+  view: await panelView(depsFor(context), epicOf(context), context.siteUrl ?? ''),
+});
+
+export const applyCart = (context: UiContext, payload: unknown) =>
+  applyChoices(depsFor(context), epicOf(context), context.accountId, applyPayloadSchema.parse(payload).choices);

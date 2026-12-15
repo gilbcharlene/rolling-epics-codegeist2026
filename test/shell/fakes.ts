@@ -2,7 +2,7 @@ import type { AdfDoc } from '../../src/core/adf';
 import type { Child } from '../../src/core/record';
 import { toIssueKey, type IssueKey, type Ticket } from '../../src/core/types';
 import type { KeyValue } from '../../src/shell/store';
-import { JiraRequestError, type CloseResult, type IssueLinkKind, type JiraPort, type LlmPort } from '../../src/shell/ports';
+import { JiraRequestError, type ClosePreference, type CloseResult, type EpicInfo, type IssueLinkKind, type JiraPort, type LlmPort } from '../../src/shell/ports';
 
 export const memoryKeyValue = (): KeyValue & { readonly data: Map<string, unknown> } => {
   const data = new Map<string, unknown>();
@@ -113,7 +113,46 @@ export class FakeJira implements JiraPort {
     return Promise.resolve();
   }
 
-  close(issue: IssueKey): Promise<CloseResult> {
+  readonly closedWith: { issue: IssueKey; prefer: ClosePreference }[] = [];
+
+  readonly renamed: { issue: IssueKey; summary: string }[] = [];
+
+  epicInfo(issue: IssueKey): Promise<EpicInfo> {
+    this.guard('epicInfo');
+    const found = this.issue(issue);
+    return Promise.resolve({ summary: found.summary, reporter: found.ticket.reporter.accountId });
+  }
+
+  rename(issue: IssueKey, summary: string): Promise<void> {
+    this.guard('rename');
+    this.issue(issue).summary = summary;
+    this.renamed.push({ issue, summary });
+    return Promise.resolve();
+  }
+
+  doneStatuses(): Promise<readonly string[]> {
+    return Promise.resolve(['Done', "Won't Do"]);
+  }
+
+  readonly hidden = new Set<IssueKey>();
+
+  statuses(keys: readonly IssueKey[]): Promise<ReadonlyMap<IssueKey, string>> {
+    this.guard('statuses');
+    return Promise.resolve(
+      new Map(
+        keys.flatMap((key): [IssueKey, string][] => {
+          const found = this.issuesByKey.get(key);
+          if (found === undefined || this.hidden.has(key)) {
+            return [];
+          }
+          return [[key, found.ticket.bucket === 'done' ? 'Done' : found.ticket.bucket === 'in-progress' ? 'In Progress' : 'To Do']];
+        }),
+      ),
+    );
+  }
+
+  close(issue: IssueKey, prefer: ClosePreference): Promise<CloseResult> {
+    this.closedWith.push({ issue, prefer });
     this.guard('close');
     const found = this.issue(issue);
     if (found.ticket.bucket === 'done') {

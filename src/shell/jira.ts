@@ -4,7 +4,7 @@ import type { AdfDoc } from '../core/adf';
 import type { Child } from '../core/record';
 import { toIssueKey, type IssueKey, type Ticket } from '../core/types';
 import { baseFields, fieldIdsOf, fieldListSchema, toChild, toTicket, type FieldIds } from './mapping';
-import { JiraRequestError, RateLimitedError, type CloseResult, type IssueLinkKind, type JiraPort } from './ports';
+import { JiraRequestError, RateLimitedError, type ClosePreference, type CloseResult, type EpicInfo, type IssueLinkKind, type JiraPort } from './ports';
 
 type Method = 'GET' | 'POST' | 'PUT';
 export type JiraResponse = {
@@ -49,9 +49,20 @@ const transitionsSchema = z.object({
 
 const wontDo = /won'?t\s*do/i;
 
+const epicInfoSchema = z.object({
+  fields: z.object({ summary: z.string(), reporter: z.object({ accountId: z.string() }).nullish() }),
+});
+
+const statusPageSchema = z.object({
+  issues: z.array(z.object({ key: z.string(), fields: z.object({ status: z.object({ name: z.string() }) }) })),
+  nextPageToken: z.string().optional(),
+});
+
 const jqlString = (value: string): string => `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
 
 export const forgeRequester: Requester = (path, init) => api.asApp().requestJira(path, init);
+
+export const userRequester: Requester = (path, init) => api.asUser().requestJira(path, init);
 
 const realSleep: Sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -204,7 +215,50 @@ export class ForgeJira implements JiraPort {
     await this.call('move', route`/rest/api/3/issue/${issue}`, 'PUT', { fields: { parent: { key: parent } } });
   }
 
-  async close(issue: IssueKey, preferWontDo: boolean): Promise<CloseResult> {
+  async doneStatuses(issue: IssueKey): Promise<readonly string[]> {
+    const { transitions } = transitionsSchema.parse(
+      await this.call('transitions', route`/rest/api/3/issue/${issue}/transitions`, 'GET'),
+    );
+    return [...new Set(transitions.filter((each) => each.to.statusCategory.key === 'done').map((each) => each.to.name))];
+  }
+
+  async epicInfo(issue: IssueKey): Promise<EpicInfo> {
+    const { fields } = epicInfoSchema.parse(await this.call('read epic', route`/rest/api/3/issue/${issue}?fields=summary,reporter`, 'GET'));
+    return { summary: fields.summary, reporter: fields.reporter?.accountId ?? null };
+  }
+
+  async rename(issue: IssueKey, summary: string): Promise<void> {
+    await this.call('rename', route`/rest/api/3/issue/${issue}`, 'PUT', { fields: { summary } });
+  }
+
+  async statuses(keys: readonly IssueKey[]): Promise<ReadonlyMap<IssueKey, string>> {
+    const found = new Map<IssueKey, string>();
+    for (let start = 0; start < keys.length; start += 100) {
+      let nextPageToken: string | undefined;
+      do {
+        const page = statusPageSchema.parse(
+          await this.call('statuses', route`/rest/api/3/search/jql`, 'POST', {
+            jql: `key in (${keys.slice(start, start + 100).join(', ')})`,
+            fields: ['status'],
+            maxResults: 100,
+            ...(nextPageToken === undefined ? {} : { nextPageToken }),
+          }),
+        );
+        for (const issue of page.issues) {
+          const key = toIssueKey(issue.key);
+          if (key !== null) {
+            found.set(key, issue.fields.status.name);
+          }
+        }
+        nextPageToken = page.nextPageToken;
+      } while (nextPageToken !== undefined);
+    }
+    return found;
+  }
+
+  async close(issue: IssueKey, prefer: ClosePreference): Promise<CloseResult> {
+    const preferWontDo = prefer.kind === 'wont-do';
+    const statusName = prefer.kind === 'status' ? prefer.name : null;
     const status = statusSchema.parse(await this.call('read status', route`/rest/api/3/issue/${issue}?fields=status`, 'GET'));
     if (status.fields.status.statusCategory.key === 'done') {
       return 'already-done';
@@ -213,7 +267,9 @@ export class ForgeJira implements JiraPort {
       await this.call('transitions', route`/rest/api/3/issue/${issue}/transitions?expand=transitions.fields`, 'GET'),
     );
     const done = transitions.filter((transition) => transition.to.statusCategory.key === 'done');
-    const preferred = preferWontDo ? done.find((transition) => wontDo.test(transition.name) || wontDo.test(transition.to.name)) : undefined;
+    const preferred = preferWontDo
+      ? done.find((transition) => wontDo.test(transition.name) || wontDo.test(transition.to.name))
+      : done.find((transition) => transition.to.name === statusName);
     const chosen = preferred ?? done[0];
     if (chosen === undefined) {
       return 'no-transition';

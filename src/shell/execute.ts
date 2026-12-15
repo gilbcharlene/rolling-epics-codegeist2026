@@ -5,7 +5,13 @@ import { assertNever, type IssueKey, type PeriodIndex } from '../core/types';
 import { projectKeyOf } from './mapping';
 import { JiraRequestError, RateLimitedError, type JiraPort, type StorePort, type StoredSeries } from './ports';
 
-export type ExecuteDeps = { readonly jira: JiraPort; readonly store: StorePort; readonly todayIso: string };
+export type ExecuteDeps = {
+  readonly jira: JiraPort;
+  readonly store: StorePort;
+  readonly todayIso: string;
+  readonly journal: string;
+  readonly notice: boolean;
+};
 
 export type ExecuteResult =
   | { readonly kind: 'done'; readonly series: StoredSeries }
@@ -49,7 +55,7 @@ const once = async (deps: ExecuteDeps, step: Step, key: string, action: () => Pr
   }
   await action();
   step.journal.add(key);
-  await deps.store.addToJournal(step.series.id, key);
+  await deps.store.addToJournal(deps.journal, key);
 };
 
 const run = async (deps: ExecuteDeps, step: Step, op: PlanOp): Promise<StoredSeries> => {
@@ -67,7 +73,7 @@ const run = async (deps: ExecuteDeps, step: Step, op: PlanOp): Promise<StoredSer
       const adopted = step.journal.has(pending) ? await jira.findEpic(projectKeyOf(op.from), op.summary) : null;
       if (!step.journal.has(pending)) {
         step.journal.add(pending);
-        await store.addToJournal(series.id, pending);
+        await store.addToJournal(deps.journal, pending);
       }
       const epic = adopted ?? (await jira.createEpicFrom(op.from, op.summary));
       await store.indexEpic(epic, series.id);
@@ -95,7 +101,7 @@ const run = async (deps: ExecuteDeps, step: Step, op: PlanOp): Promise<StoredSer
       await jira.setParent(op.issue, epicOf(record, op.to));
       return save({ ...record, rollovers: counted(record.rollovers, op.issue, op.from) });
     case 'close-ticket': {
-      const result = await jira.close(op.issue, true);
+      const result = await jira.close(op.issue, { kind: 'wont-do' });
       if (result === 'no-transition') {
         throw new JiraRequestError(409, 'close ticket');
       }
@@ -103,7 +109,7 @@ const run = async (deps: ExecuteDeps, step: Step, op: PlanOp): Promise<StoredSer
     }
     case 'close-epic': {
       const epic = epicOf(record, op.period);
-      const result = await jira.close(epic, false);
+      const result = await jira.close(epic, { kind: 'status', name: record.config.closeStatus });
       if (result === 'no-transition') {
         await once(deps, step, `no-done:${epic}`, () => jira.comment(epic, noDoneTransition(record.config.reporter)));
       }
@@ -119,7 +125,7 @@ const run = async (deps: ExecuteDeps, step: Step, op: PlanOp): Promise<StoredSer
 };
 
 export const executePlan = async (deps: ExecuteDeps, initial: StoredSeries, ops: readonly PlanOp[]): Promise<ExecuteResult> => {
-  const step: Step = { series: initial, journal: new Set(await deps.store.journal(initial.id)) };
+  const step: Step = { series: initial, journal: new Set(await deps.store.journal(deps.journal)) };
   let series = initial;
   for (const op of ops) {
     try {
@@ -132,7 +138,7 @@ export const executePlan = async (deps: ExecuteDeps, initial: StoredSeries, ops:
       const failed = { ...series, failure: { code, on: deps.todayIso } };
       await deps.store.save(failed);
       const epic = latestOpenEpic(series.record);
-      if (epic !== null) {
+      if (deps.notice && epic !== null) {
         try {
           await once(deps, { ...step, series: failed }, `failure:${code}`, () => deps.jira.comment(epic, failureNotice(series.record.config.reporter, code)));
         } catch (noticeError) {

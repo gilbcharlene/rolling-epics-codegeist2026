@@ -1,0 +1,192 @@
+import { planApply, type DecisionRequest } from '../core/apply';
+import { cartRow, requestFor, reviewWindow, type Choice } from '../core/cartview';
+import { epicName, formatDay, isoOfDay, nextPeriod, periodLabel, periodRange } from '../core/period';
+import { hasMilestone, periodRecord, startSeries, type PeriodRecord, type RollingConfig, type SeriesRecord } from '../core/record';
+import { problemText, readSetup, repeatsOptions, type SetupForm } from '../core/setup';
+import type { IssueKey } from '../core/types';
+import type { ApplyResultView, MakeRollingResult, PanelView, SetupInfo } from '../shared/views';
+import { executePlan } from './execute';
+import { JiraRequestError, RateLimitedError, type JiraPort, type StorePort, type StoredSeries } from './ports';
+import { todayIn } from './rollover';
+
+export type UiDeps = {
+  readonly jira: JiraPort;
+  readonly store: StorePort;
+  readonly now: number;
+  readonly timeZone: string;
+};
+
+type Located = { readonly series: StoredSeries; readonly period: PeriodRecord };
+
+const locate = async (store: StorePort, epic: IssueKey): Promise<Located | null> => {
+  const id = await store.seriesForEpic(epic);
+  const series = id === null ? null : await store.load(id);
+  const period = series?.record.periods.find((each) => each.epic === epic);
+  return series === null || period === undefined ? null : { series, period };
+};
+
+const nameOf = (record: SeriesRecord, period: PeriodRecord): string =>
+  epicName(record.config.pattern, record.config.baseName, periodLabel(record.config.series.cadence, period.period));
+
+const cadenceText = (config: RollingConfig): string => {
+  const { cadence } = config.series;
+  if (cadence.kind !== 'custom') {
+    return repeatsOptions.find((option) => option.value === cadence.kind)?.label ?? '';
+  }
+  return `Every ${String(cadence.every)} ${cadence.unit}${cadence.every === 1 ? '' : 's'}`;
+};
+
+const messageOf = (error: unknown): string => {
+  if (error instanceof RateLimitedError) {
+    return 'Jira is busy. Try again in a minute.';
+  }
+  if (error instanceof JiraRequestError) {
+    return error.status === 403 || error.status === 404 ? "You don't have permission to change this epic." : `Jira returned an error (${String(error.status)}).`;
+  }
+  return 'Something went wrong. Try again.';
+};
+
+export const setupInfo = async (deps: UiDeps, epic: IssueKey): Promise<SetupInfo> => {
+  const located = await locate(deps.store, epic);
+  if (located !== null) {
+    return { kind: 'rolling', name: nameOf(located.series.record, located.period) };
+  }
+  const [info, closeStatuses] = await Promise.all([deps.jira.epicInfo(epic), deps.jira.doneStatuses(epic)]);
+  return { kind: 'ready', baseName: info.summary, today: isoOfDay(todayIn(deps.timeZone, deps.now)), closeStatuses: [...closeStatuses] };
+};
+
+export type MakeRollingInput = {
+  readonly epic: IssueKey;
+  readonly form: SetupForm;
+  readonly closeStatus: string | null;
+  readonly approver: string;
+  readonly siteUrl: string;
+};
+
+export const makeRolling = async (deps: UiDeps, input: MakeRollingInput): Promise<MakeRollingResult> => {
+  if ((await deps.store.seriesForEpic(input.epic)) !== null) {
+    return { kind: 'already-rolling' };
+  }
+  const today = todayIn(deps.timeZone, deps.now);
+  try {
+    const info = await deps.jira.epicInfo(input.epic);
+    const setup = readSetup(input.form, info.summary, today);
+    if (setup.kind === 'invalid') {
+      return { kind: 'invalid', problems: setup.problems.map((problem) => problemText[problem]) };
+    }
+    if (setup.preview.current !== info.summary) {
+      await deps.jira.rename(input.epic, setup.preview.current);
+    }
+    const config: RollingConfig = {
+      series: setup.series,
+      baseName: info.summary,
+      pattern: setup.pattern,
+      reviewDays: setup.reviewDays,
+      closeStatus: input.closeStatus,
+      reporter: info.reporter ?? input.approver,
+      overrides: {},
+    };
+    await deps.store.save({ id: input.epic, timeZone: deps.timeZone, siteUrl: input.siteUrl, record: startSeries(config, input.epic), failure: null });
+    await deps.store.indexEpic(input.epic, input.epic);
+    const end = periodRange(setup.series.cadence, setup.series.first).end;
+    return { kind: 'rolling', name: setup.preview.current, firstCart: formatDay(end) };
+  } catch (error) {
+    return { kind: 'failed', message: messageOf(error) };
+  }
+};
+
+const nextOf = (record: SeriesRecord, period: PeriodRecord): PeriodRecord | undefined => {
+  const next = nextPeriod(record.config.series, period.period);
+  return next === null ? undefined : periodRecord(record, next);
+};
+
+export const panelView = async (deps: UiDeps, epic: IssueKey, siteUrl: string): Promise<PanelView> => {
+  const located = await locate(deps.store, epic);
+  if (located === null) {
+    return { kind: 'not-rolling' };
+  }
+  const { series, period } = located;
+  const { record } = series;
+  const { cadence } = record.config.series;
+  const today = todayIn(series.timeZone, deps.now);
+  const closed = hasMilestone(period, 'closed');
+  const next = nextOf(record, period);
+  const cart = period.cart;
+  const rows = cart === null || closed ? [] : cart.items.map((item) => cartRow(period, item));
+  const statuses = rows.length === 0 ? new Map<IssueKey, string>() : await deps.jira.statuses(rows.map((row) => row.key));
+  const window = reviewWindow(cadence, period, record.config.reviewDays, today);
+  return {
+    kind: 'rolling',
+    siteUrl,
+    cadence: cadenceText(record.config),
+    chain: record.periods.map((each) => ({ epic: each.epic, label: periodLabel(cadence, each.period), current: each.epic === epic })),
+    failure: series.failure?.code ?? null,
+    closed,
+    nextCartOn: cart === null && !closed ? formatDay(periodRange(cadence, period.period).end) : null,
+    cart:
+      cart === null || closed
+        ? null
+        : {
+            rows: rows.flatMap((row) => {
+              const status = statuses.get(row.key);
+              return status === undefined ? [] : [{ ...row, tags: [...row.tags], choices: [...row.choices], status }];
+            }),
+            closesOn: window.closesOn,
+            daysLeft: window.daysLeft,
+            next: next === undefined ? null : nameOf(record, next),
+          },
+  };
+};
+
+export type ChoiceRequest = { readonly key: string; readonly choice: Choice };
+
+export const applyChoices = async (deps: UiDeps, epic: IssueKey, approver: string, choices: readonly ChoiceRequest[]): Promise<ApplyResultView> => {
+  const located = await locate(deps.store, epic);
+  if (located === null || located.period.cart === null) {
+    return { kind: 'failed', message: 'This epic has no Weeding Cart.' };
+  }
+  const { series, period } = located;
+  const cart = located.period.cart;
+  const requests: DecisionRequest[] = [];
+  const problems: { key: string; problem: string }[] = [];
+  for (const { key, choice } of choices) {
+    const item = cart.items.find((each) => each.key === key);
+    const request = item === undefined ? null : requestFor(item, choice);
+    if (request === null) {
+      problems.push({ key, problem: item === undefined ? 'not-in-cart' : 'not-allowed' });
+    } else {
+      requests.push(request);
+    }
+  }
+  if (problems.length > 0) {
+    return { kind: 'rejected', problems };
+  }
+  const { record } = series;
+  const next = nextOf(record, period);
+  const today = todayIn(series.timeZone, deps.now);
+  const plan = planApply({
+    cadence: record.config.series.cadence,
+    period,
+    next: next === undefined ? null : { period: next.period, name: nameOf(record, next) },
+    approver,
+    today,
+    requests,
+  });
+  if (plan.kind === 'rejected') {
+    return { kind: 'rejected', problems: plan.problems.map((each) => ({ key: each.key, problem: each.problem })) };
+  }
+  try {
+    const result = await executePlan(
+      { jira: deps.jira, store: deps.store, todayIso: isoOfDay(today), journal: `apply:${series.id}`, notice: false },
+      series,
+      plan.ops,
+    );
+    if (result.kind === 'failed') {
+      return { kind: 'failed', message: `Stopped at an error (${result.code}). Applied decisions are kept. Try again.` };
+    }
+    await deps.store.clearJournal(`apply:${series.id}`);
+    return { kind: 'applied', count: requests.length };
+  } catch (error) {
+    return { kind: 'failed', message: messageOf(error) };
+  }
+};

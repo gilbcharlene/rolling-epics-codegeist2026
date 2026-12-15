@@ -30,6 +30,7 @@ export type RollingConfig = {
   readonly baseName: string;
   readonly pattern: NamingPattern;
   readonly reviewDays: PositiveInt;
+  readonly closeStatus: string | null;
   readonly reporter: string;
   readonly overrides: FormulaOverrides;
 };

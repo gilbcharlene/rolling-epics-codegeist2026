@@ -1,4 +1,4 @@
-import { mustieLetters, toPositiveInt, type MustieLetter, type PositiveInt } from './types';
+import { mustieLetters, mustieNames, toPositiveInt, type MustieLetter, type PositiveInt } from './types';
 
 export type Limit = { readonly kind: 'skip' } | { readonly kind: 'periods'; readonly periods: PositiveInt };
 
@@ -93,6 +93,26 @@ export const presets = {
   spike: preset('1 / 1 / T, I'),
   fallback: preset('X / 2 / MUSTIE'),
 } as const;
+
+export type EligibilityRow = { readonly issueType: string; readonly olderThan: string; readonly untouchedFor: string; readonly checks: string };
+
+const checksWords = (checks: readonly MustieLetter[]): string =>
+  checks.length === mustieLetters.length ? 'All MUSTIE' : canonical(checks).map((letter) => mustieNames[letter]).join(', ');
+
+export const eligibilityRows: readonly EligibilityRow[] = (
+  [
+    ['Bug', presets.bug],
+    ['Story', presets.story],
+    ['Task', presets.task],
+    ['Spike', presets.spike],
+    ['Other types', presets.fallback],
+  ] as const
+).map(([issueType, formula]) => ({
+  issueType,
+  olderThan: limitWords(formula.maxAge),
+  untouchedFor: limitWords(formula.maxUntouched),
+  checks: checksWords(formula.checks),
+}));
 
 const presetFor = (issueType: string): Formula => {
   switch (issueType.trim().toLowerCase()) {
