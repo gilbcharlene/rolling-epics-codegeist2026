@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import Anthropic from '@anthropic-ai/sdk';
+import { AnthropicGoogleCloud } from '@anthropic-ai/google-cloud-sdk';
 import { AnthropicVertex } from '@anthropic-ai/vertex-sdk';
 import { evaluateSnapshot, snapshotSchema } from '../src/core/evalcase';
 import type { Prompt } from '../src/core/prompt';
@@ -9,6 +10,11 @@ export const evalModel = 'claude-haiku-5-5';
 type CreateMessage = (params: Anthropic.MessageCreateParamsNonStreaming) => Promise<Anthropic.Message>;
 
 const clientFromEnv = (): CreateMessage => {
+  const workspace = process.env['ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID'];
+  if (workspace !== undefined && workspace !== '') {
+    const client = new AnthropicGoogleCloud();
+    return (params) => client.messages.create(params);
+  }
   const project = process.env['ANTHROPIC_VERTEX_PROJECT_ID'];
   if (project === undefined || project === '') {
     const client = new Anthropic();
