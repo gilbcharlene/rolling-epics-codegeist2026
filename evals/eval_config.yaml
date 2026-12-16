@@ -16,7 +16,7 @@ context: |
   Rolling Epics weeds a team's Jira backlog at each rollover. The model's signals become reasons in a
   Weeding Cart that the reporter reviews; nothing is closed without their approval.
 default_model:
-  name: vertex_ai/claude-sonnet-5-5
+  name: vertex_ai/gemini-3.8-flash
 pipeline:
   test_set:
     prompt:
