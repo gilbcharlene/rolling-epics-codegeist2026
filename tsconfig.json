@@ -19,5 +19,5 @@
     "allowJs": true,
     "types": ["node"]
   },
-  "include": ["src", "test", "eslint-rules", "eslint.config.js", "vitest.config.ts"]
+  "include": ["src", "test", "evals", "eslint-rules", "eslint.config.js", "vitest.config.ts"]
 }

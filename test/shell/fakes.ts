@@ -2,7 +2,9 @@ import type { AdfDoc } from '../../src/core/adf';
 import type { Child } from '../../src/core/record';
 import { toIssueKey, type IssueKey, type Ticket } from '../../src/core/types';
 import type { KeyValue } from '../../src/shell/store';
-import { JiraRequestError, type ClosePreference, type CloseResult, type EpicInfo, type IssueLinkKind, type JiraPort, type LlmPort } from '../../src/shell/ports';
+import { JiraRequestError, type ClosePreference, type CloseResult, type EpicInfo, type IssueLinkKind, type IssueTypeRef, type JiraPort, type LlmPort, type NewIssue, type SeedPort } from '../../src/shell/ports';
+import { adfText } from '../../src/shell/mapping';
+import { child } from '../core/fixtures';
 
 export const memoryKeyValue = (): KeyValue & { readonly data: Map<string, unknown> } => {
   const data = new Map<string, unknown>();
@@ -23,7 +25,8 @@ export const memoryKeyValue = (): KeyValue & { readonly data: Map<string, unknow
 
 export type FakeIssue = { ticket: Ticket; parent: IssueKey | null; summary: string };
 
-export class FakeJira implements JiraPort {
+export class FakeJira implements JiraPort, SeedPort {
+  types: readonly IssueTypeRef[] = ['Epic', 'Story', 'Task', 'Bug', 'Sub-task'].map((name, index) => ({ id: String(10000 + index), name, subtask: name === 'Sub-task' }));
   readonly issuesByKey = new Map<IssueKey, FakeIssue>();
   readonly comments: { issue: IssueKey; body: AdfDoc }[] = [];
   readonly links: { kind: IssueLinkKind; from: IssueKey; to: IssueKey }[] = [];
@@ -86,6 +89,35 @@ export class FakeJira implements JiraPort {
     this.add({ ...source.ticket, key, summary, bucket: 'not-started' }, null);
     this.created.push(key);
     return Promise.resolve(key);
+  }
+
+  issueTypes(): Promise<readonly IssueTypeRef[]> {
+    return Promise.resolve(this.types);
+  }
+
+  createIssues(issues: readonly NewIssue[]): Promise<readonly IssueKey[]> {
+    return Promise.resolve(
+      issues.map((issue) => {
+        this.next += 1;
+        const key = toIssueKey(`${issue.project}-${String(this.next)}`);
+        if (key === null) {
+          throw new Error('bad key');
+        }
+        const type = this.types.find((each) => each.id === issue.typeId)?.name ?? 'Task';
+        this.add(
+          child({ key, summary: issue.summary, issueType: type, description: issue.description === null ? '' : adfText(issue.description), lowestPriority: issue.priority === 'Lowest', estimate: null, watchers: 1, links: [] }),
+          issue.parent,
+        );
+        this.created.push(key);
+        return key;
+      }),
+    );
+  }
+
+  start(issue: IssueKey): Promise<void> {
+    const found = this.issue(issue);
+    found.ticket = { ...found.ticket, bucket: 'in-progress' };
+    return Promise.resolve();
   }
 
   link(kind: IssueLinkKind, from: IssueKey, to: IssueKey): Promise<void> {

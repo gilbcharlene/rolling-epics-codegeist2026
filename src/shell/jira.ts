@@ -4,7 +4,7 @@ import type { AdfDoc } from '../core/adf';
 import type { Child } from '../core/record';
 import { toIssueKey, type IssueKey, type Ticket } from '../core/types';
 import { baseFields, fieldIdsOf, fieldListSchema, toChild, toTicket, type FieldIds } from './mapping';
-import { JiraRequestError, RateLimitedError, type ClosePreference, type CloseResult, type EpicInfo, type IssueLinkKind, type JiraPort } from './ports';
+import { JiraRequestError, RateLimitedError, type ClosePreference, type CloseResult, type EpicInfo, type IssueLinkKind, type IssueTypeRef, type JiraPort, type NewIssue, type SeedPort } from './ports';
 
 type Method = 'GET' | 'POST' | 'PUT';
 export type JiraResponse = {
@@ -21,6 +21,7 @@ const maxChildren = 1000;
 
 const searchPageSchema = z.object({ issues: z.array(z.unknown()), nextPageToken: z.string().optional() });
 const createdSchema = z.object({ key: z.string() });
+const issueTypesSchema = z.object({ issueTypes: z.array(z.object({ id: z.string(), name: z.string(), subtask: z.boolean() })) });
 const epicSourceSchema = z.object({
   fields: z.object({
     project: z.object({ id: z.string() }),
@@ -66,7 +67,7 @@ export const userRequester: Requester = (path, init) => api.asUser().requestJira
 
 const realSleep: Sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export class ForgeJira implements JiraPort {
+export class ForgeJira implements JiraPort, SeedPort {
   private fieldIds: Promise<FieldIds> | null = null;
 
   constructor(
@@ -232,28 +233,77 @@ export class ForgeJira implements JiraPort {
   }
 
   async statuses(keys: readonly IssueKey[]): Promise<ReadonlyMap<IssueKey, string>> {
-    const found = new Map<IssueKey, string>();
+    const chunks: (readonly IssueKey[])[] = [];
     for (let start = 0; start < keys.length; start += 100) {
-      let nextPageToken: string | undefined;
-      do {
-        const page = statusPageSchema.parse(
-          await this.call('statuses', route`/rest/api/3/search/jql`, 'POST', {
-            jql: `key in (${keys.slice(start, start + 100).join(', ')})`,
-            fields: ['status'],
-            maxResults: 100,
-            ...(nextPageToken === undefined ? {} : { nextPageToken }),
-          }),
-        );
-        for (const issue of page.issues) {
-          const key = toIssueKey(issue.key);
-          if (key !== null) {
-            found.set(key, issue.fields.status.name);
-          }
-        }
-        nextPageToken = page.nextPageToken;
-      } while (nextPageToken !== undefined);
+      chunks.push(keys.slice(start, start + 100));
     }
+    const pages = await Promise.all(chunks.map((chunk) => this.statusChunk(chunk)));
+    return new Map(pages.flat());
+  }
+
+  private async statusChunk(keys: readonly IssueKey[]): Promise<readonly (readonly [IssueKey, string])[]> {
+    const found: (readonly [IssueKey, string])[] = [];
+    let nextPageToken: string | undefined;
+    do {
+      const page = statusPageSchema.parse(
+        await this.call('statuses', route`/rest/api/3/search/jql`, 'POST', {
+          jql: `key in (${keys.join(', ')})`,
+          fields: ['status'],
+          maxResults: 100,
+          ...(nextPageToken === undefined ? {} : { nextPageToken }),
+        }),
+      );
+      for (const issue of page.issues) {
+        const key = toIssueKey(issue.key);
+        if (key !== null) {
+          found.push([key, issue.fields.status.name]);
+        }
+      }
+      nextPageToken = page.nextPageToken;
+    } while (nextPageToken !== undefined);
     return found;
+  }
+
+  async issueTypes(project: string): Promise<readonly IssueTypeRef[]> {
+    const raw = issueTypesSchema.parse(await this.call('issue types', route`/rest/api/3/issue/createmeta/${project}/issuetypes`, 'GET'));
+    return raw.issueTypes.map((each) => ({ id: each.id, name: each.name, subtask: each.subtask }));
+  }
+
+  async createIssues(issues: readonly NewIssue[]): Promise<readonly IssueKey[]> {
+    const fieldsOf = (issue: NewIssue, withPriority: boolean) => ({
+      project: { key: issue.project },
+      issuetype: { id: issue.typeId },
+      summary: issue.summary,
+      ...(issue.description === null ? {} : { description: issue.description }),
+      ...(withPriority && issue.priority !== null ? { priority: { name: issue.priority } } : {}),
+      ...(issue.parent === null ? {} : { parent: { key: issue.parent } }),
+    });
+    const keys: IssueKey[] = [];
+    for (const issue of issues) {
+      let created: unknown;
+      try {
+        created = await this.call('create issue', route`/rest/api/3/issue`, 'POST', { fields: fieldsOf(issue, true) });
+      } catch (error) {
+        if (!(error instanceof JiraRequestError) || error.status !== 400 || issue.priority === null) {
+          throw error;
+        }
+        created = await this.call('create issue', route`/rest/api/3/issue`, 'POST', { fields: fieldsOf(issue, false) });
+      }
+      const key = toIssueKey(createdSchema.parse(created).key);
+      if (key === null) {
+        throw new JiraRequestError(500, 'create issue');
+      }
+      keys.push(key);
+    }
+    return keys;
+  }
+
+  async start(issue: IssueKey): Promise<void> {
+    const { transitions } = transitionsSchema.parse(await this.call('transitions', route`/rest/api/3/issue/${issue}/transitions`, 'GET'));
+    const start = transitions.find((transition) => transition.to.statusCategory.key === 'indeterminate');
+    if (start !== undefined) {
+      await this.call('start', route`/rest/api/3/issue/${issue}/transitions`, 'POST', { transition: { id: start.id } });
+    }
   }
 
   async reopen(issue: IssueKey): Promise<'reopened' | 'not-done' | 'no-transition'> {

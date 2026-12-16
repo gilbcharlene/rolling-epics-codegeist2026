@@ -1,3 +1,4 @@
+import { noDemoAges } from '../../src/core/seed';
 import { describe, expect, it } from 'vitest';
 import { plainText } from '../../src/core/adf';
 import { dayOf, isoOfDay } from '../../src/core/period';
@@ -29,7 +30,7 @@ const setup = async (reply: string | Error = duplicateReply) => {
   await store.indexEpic(epicKey, seriesId);
   const llm = fixedLlm(reply);
   const logs: string[] = [];
-  const deps: RolloverDeps = { jira, store, llm, now: 0, log: (message) => logs.push(message) };
+  const deps: RolloverDeps = { jira, store, llm, now: 0, demoAges: noDemoAges, log: (message) => logs.push(message) };
   return { jira, kv, store, llm, deps };
 };
 

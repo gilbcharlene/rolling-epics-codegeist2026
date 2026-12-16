@@ -99,6 +99,6 @@ export const devRollOverNow = async (context: DevContext, payload: unknown) => {
   }
   const end = periodRange(series.record.config.series.cadence, open.period).end;
   const today = (stage === 'end' ? end : end + series.record.config.reviewDays) as Day;
-  await queue.push({ body: { seriesId: series.id, today: isoOfDay(today) } });
+  await queue.push({ body: { seriesId: series.id, today: isoOfDay(today), demo: true } });
   return { ok: true, today: isoOfDay(today) };
 };

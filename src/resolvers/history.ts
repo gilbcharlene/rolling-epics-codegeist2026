@@ -5,11 +5,15 @@ import { projectSeries, restoreTicket, seriesDetail, seriesInProject } from '../
 import { ForgeJira, userRequester } from '../shell/jira';
 import type { StoredSeries } from '../shell/ports';
 import { KvsStore } from '../shell/store';
-import { locate, type UiDeps } from '../shell/ui';
+import { todayIn } from '../shell/rollover';
+import { seedBacklog, type SeedResult } from '../shell/seed';
+import { locate, messageOf, type UiDeps } from '../shell/ui';
 
 export const historyContextSchema = z.object({
   accountId: z.string(),
   siteUrl: z.string().optional(),
+  timezone: z.string().optional(),
+  environmentType: z.string().optional(),
   extension: z.object({
     issue: z.object({ key: z.string() }).optional(),
     project: z.object({ key: z.string() }).optional(),
@@ -17,6 +21,20 @@ export const historyContextSchema = z.object({
 });
 
 type HistoryContext = z.infer<typeof historyContextSchema>;
+
+const isDev = (context: HistoryContext): boolean => context.environmentType?.toUpperCase() === 'DEVELOPMENT';
+
+export const devSeed = async (context: HistoryContext): Promise<SeedResult> => {
+  const project = projectOf(context);
+  if (!isDev(context) || project === null) {
+    return { kind: 'failed', message: 'Seeding only runs in development, on a project page.' };
+  }
+  try {
+    return await seedBacklog(new ForgeJira(userRequester), new KvsStore(), project, todayIn(context.timezone ?? 'UTC', Date.now()));
+  } catch (error) {
+    return { kind: 'failed', message: messageOf(error) };
+  }
+};
 
 const depsFor = (): UiDeps => ({ jira: new ForgeJira(userRequester), store: new KvsStore(), now: Date.now(), timeZone: 'UTC' });
 
@@ -36,11 +54,11 @@ export const getProjectSeries = async (context: HistoryContext): Promise<Project
   const project = projectOf(context);
   const deps = depsFor();
   if (project === null) {
-    return { siteUrl: context.siteUrl ?? '', rows: [] };
+    return { siteUrl: context.siteUrl ?? '', dev: isDev(context), rows: [] };
   }
   const view = await projectSeries(deps, project, context.siteUrl ?? '');
   const visible = new Set<string>((await deps.jira.statuses(view.rows.flatMap((row) => toIssueKey(row.currentEpic) ?? []))).keys());
-  return { ...view, rows: view.rows.filter((row) => visible.has(row.currentEpic)) };
+  return { ...view, dev: isDev(context), rows: view.rows.filter((row) => visible.has(row.currentEpic)) };
 };
 
 const seriesFor = async (deps: UiDeps, context: HistoryContext, id: string): Promise<StoredSeries | null> => {

@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import { dayOf } from '../../src/core/period';
+import { noDemoAges, seedTickets } from '../../src/core/seed';
+import type { StoredSeries } from '../../src/shell/ports';
+import { runRollover } from '../../src/shell/rollover';
+import { seedBacklog } from '../../src/shell/seed';
+import { KvsStore } from '../../src/shell/store';
+import { openPeriod, seriesRecord } from '../core/fixtures';
+import { FakeJira, fixedLlm, memoryKeyValue } from './fakes';
+
+const seeded = async () => {
+  const jira = new FakeJira();
+  const store = new KvsStore(memoryKeyValue());
+  const result = await seedBacklog(jira, store, 'TD', dayOf(2026, 12, 15));
+  if (result.kind !== 'seeded') {
+    throw new Error(result.message);
+  }
+  const series: StoredSeries = { id: result.epic, timeZone: 'UTC', siteUrl: '', record: seriesRecord({ kind: 'never' }, [openPeriod({ epic: result.epic })]), failure: null };
+  await store.save(series);
+  await store.indexEpic(result.epic, result.epic);
+  return { jira, store, epic: result.epic };
+};
+
+const cartOf = async (demo: boolean) => {
+  const { jira, store, epic } = await seeded();
+  await runRollover(
+    { jira, store, llm: fixedLlm('{"tickets":[]}'), now: 0, demoAges: demo ? await store.demoAges() : noDemoAges, log: () => undefined },
+    epic,
+    dayOf(2027, 1, 1),
+  );
+  const series = await store.load(epic);
+  return { jira, cart: series?.record.periods.find((period) => period.epic === epic)?.cart ?? null };
+};
+
+describe('the demo seed', () => {
+  it('creates the epic, every ticket under it, the duplicate links and the statuses', async () => {
+    const { jira, epic } = await seeded();
+    const children = [...jira.issuesByKey.values()].filter((each) => each.parent === epic);
+    expect(children).toHaveLength(seedTickets.length);
+    expect(children.filter((each) => each.ticket.bucket === 'done')).toHaveLength(5);
+    expect(children.filter((each) => each.ticket.bucket === 'in-progress')).toHaveLength(1);
+    expect(jira.links.filter((link) => link.kind === 'duplicate')).toHaveLength(2);
+  });
+
+  it('builds a cart of every open ticket, with rule reasons only when the demo ages apply', async () => {
+    const aged = await cartOf(true);
+    expect(aged.cart?.items).toHaveLength(16);
+    const reasons = aged.cart?.items.flatMap((item) => item.reasons.map((reason) => reason.letter)) ?? [];
+    expect(new Set(reasons)).toEqual(new Set(['U', 'T', 'I']));
+    const weeds = aged.cart?.items.filter((item) => item.recommended.kind === 'weed').map((item) => item.summary) ?? [];
+    expect(weeds).toContain('Fix things in CI');
+    expect(weeds).not.toContain('Pin base image digests');
+    const fresh = await cartOf(false);
+    expect(fresh.cart?.items.flatMap((item) => item.reasons)).toEqual([]);
+  });
+});
+

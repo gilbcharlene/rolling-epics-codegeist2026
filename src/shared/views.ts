@@ -133,7 +133,12 @@ export const seriesRowSchema = z.object({
   reporter: z.string(),
 });
 
-export const projectSeriesSchema = z.object({ siteUrl: z.string(), rows: z.array(seriesRowSchema) });
+export const projectSeriesSchema = z.object({ siteUrl: z.string(), dev: z.boolean(), rows: z.array(seriesRowSchema) });
+
+export const seedResultSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('seeded'), epic: z.string(), count: z.number() }),
+  z.object({ kind: z.literal('failed'), message: z.string() }),
+]);
 
 export const historyResponseSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('not-rolling') }),
@@ -153,4 +158,5 @@ export type SeriesDetailView = z.infer<typeof seriesDetailSchema>;
 export type SeriesRowView = z.infer<typeof seriesRowSchema>;
 export type ProjectSeriesView = z.infer<typeof projectSeriesSchema>;
 export type HistoryResponse = z.infer<typeof historyResponseSchema>;
+export type SeedResultView = z.infer<typeof seedResultSchema>;
 export type RestoreResultView = z.infer<typeof restoreResultSchema>;

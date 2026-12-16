@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "check": "npm run typecheck && npm run lint && npm run test && forge lint"
+    "check": "npm run typecheck && npm run lint && npm run test && forge lint",
+    "eval:target": "tsx evals/target.ts"
   },
   "dependencies": {
     "@forge/api": "^8.6.0",
@@ -30,6 +31,7 @@
     "@types/react": "^18.3.33",
     "eslint": "^10.17.0",
     "fast-check": "^4.11.0",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.76.0",
     "vitest": "^5.1.2"

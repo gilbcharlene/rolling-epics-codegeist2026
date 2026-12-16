@@ -4,6 +4,7 @@ import type { Cart } from '../core/cart';
 import type { Child, SeriesRecord } from '../core/record';
 import type { DecisionPair } from '../core/agent';
 import type { StoredReport } from '../core/history';
+import type { DemoAges } from '../core/seed';
 import type { IssueKey, PeriodIndex, Ticket } from '../core/types';
 
 export type ClosePreference = { readonly kind: 'wont-do' } | { readonly kind: 'status'; readonly name: string | null };
@@ -13,6 +14,23 @@ export type EpicInfo = { readonly summary: string; readonly reporter: string | n
 export type CloseResult = 'closed' | 'already-done' | 'no-transition';
 
 export type IssueLinkKind = 'relates' | 'duplicate';
+
+export type IssueTypeRef = { readonly id: string; readonly name: string; readonly subtask: boolean };
+
+export type NewIssue = {
+  readonly project: string;
+  readonly typeId: string;
+  readonly summary: string;
+  readonly description: AdfDoc | null;
+  readonly priority: string | null;
+  readonly parent: IssueKey | null;
+};
+
+export interface SeedPort {
+  issueTypes(project: string): Promise<readonly IssueTypeRef[]>;
+  createIssues(issues: readonly NewIssue[]): Promise<readonly IssueKey[]>;
+  start(issue: IssueKey): Promise<void>;
+}
 
 export type StoredPreview = {
   readonly id: string;
@@ -57,6 +75,8 @@ export interface StorePort {
   saveCart(id: string, cart: Cart): Promise<void>;
   saveReport(id: string, stored: StoredReport): Promise<void>;
   savePreview(preview: StoredPreview): Promise<void>;
+  saveDemoAges(ages: DemoAges): Promise<void>;
+  demoAges(): Promise<DemoAges>;
   takePreview(id: string): Promise<StoredPreview | null>;
   loadReport(id: string, period: PeriodIndex): Promise<StoredReport | null>;
   seriesForEpic(epic: IssueKey): Promise<string | null>;

@@ -2,9 +2,10 @@ import { kvs, WhereConditions } from '@forge/kvs';
 import { z } from 'zod';
 import type { Cart } from '../core/cart';
 import type { StoredReport } from '../core/history';
+import { noDemoAges, type DemoAges } from '../core/seed';
 import type { IssueKey, PeriodIndex } from '../core/types';
 import type { StorePort, StoredPreview, StoredSeries } from './ports';
-import { cartSchema, journalSchema, storedPreviewSchema, storedReportSchema, metaFromSeries, seriesFromMeta, storedSeriesMetaSchema } from './schemas';
+import { cartSchema, daySchema, journalSchema, storedPreviewSchema, storedReportSchema, metaFromSeries, seriesFromMeta, storedSeriesMetaSchema } from './schemas';
 
 export type KeyValue = {
   get(key: string): Promise<unknown>;
@@ -18,6 +19,8 @@ const cartKey = (id: string, period: PeriodIndex): string => `cart:${id}:${Strin
 const epicKey = (epic: IssueKey): string => `epic:${epic}`;
 const journalKey = (id: string): string => `journal:${id}`;
 const previewKey = (id: string): string => `preview:${id}`;
+const demoAgesKey = 'demo-ages';
+const demoAgesSchema = z.array(z.object({ key: z.string(), created: daySchema, updated: daySchema }));
 const reportKey = (id: string, period: PeriodIndex): string => `report:${id}:${String(period)}`;
 
 export class InvalidStoredRecordError extends Error {
@@ -85,6 +88,20 @@ export class KvsStore implements StorePort {
 
   async saveCart(id: string, cart: Cart): Promise<void> {
     await this.kv.set(cartKey(id, cart.period), cart);
+  }
+
+  async saveDemoAges(ages: DemoAges): Promise<void> {
+    const existing = await this.demoAges();
+    const merged = new Map([...existing, ...ages]);
+    await this.kv.set(demoAgesKey, [...merged].map(([key, age]) => ({ key, created: age.created, updated: age.updated })));
+  }
+
+  async demoAges(): Promise<DemoAges> {
+    const raw = await this.kv.get(demoAgesKey);
+    if (raw === undefined || raw === null) {
+      return noDemoAges;
+    }
+    return new Map(parsed(demoAgesSchema, demoAgesKey, raw).map((entry) => [entry.key, { created: entry.created, updated: entry.updated }]));
   }
 
   async savePreview(preview: StoredPreview): Promise<void> {

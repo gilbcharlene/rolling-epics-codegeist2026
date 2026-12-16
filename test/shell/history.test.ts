@@ -1,3 +1,4 @@
+import { noDemoAges } from '../../src/core/seed';
 import { describe, expect, it } from 'vitest';
 import { plainText } from '../../src/core/adf';
 import { dayOf } from '../../src/core/period';
@@ -24,7 +25,7 @@ const rolledOver = async () => {
   await store.save(series);
   await store.indexEpic(epicKey, epicKey);
   const roll = (today: ReturnType<typeof dayOf>) =>
-    runRollover({ jira, store, llm: fixedLlm('{"tickets":[]}'), now: 0, log: () => undefined }, epicKey, today);
+    runRollover({ jira, store, llm: fixedLlm('{"tickets":[]}'), now: 0, demoAges: noDemoAges, log: () => undefined }, epicKey, today);
   await roll(dayOf(2027, 1, 1));
   let ids = 0;
   const deps = (now: number, accountId = 'approver-1'): AgentDeps => ({
@@ -129,6 +130,7 @@ describe('history and restore', () => {
     const { deps, next } = await closedWithWeedSetup();
     expect(await projectSeries(deps(utc(2027, 1, 20)), 'TD', siteUrl)).toEqual({
       siteUrl,
+      dev: false,
       rows: [
         expect.objectContaining({ id: epicKey, name: 'Tech Debt', cadence: 'Quarterly', currentEpic: next, review: 'Opens Apr 1, 2027', needsReview: false, ended: false, ends: 'Never' }),
       ],

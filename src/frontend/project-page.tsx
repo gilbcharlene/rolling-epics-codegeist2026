@@ -19,7 +19,7 @@ import ForgeReconciler, {
   User,
 } from '@forge/react';
 import { useCallback, useEffect, useState } from 'react';
-import { historyResponseSchema, projectSeriesSchema, type HistoryResponse, type ProjectSeriesView, type SeriesRowView } from '../shared/views';
+import { historyResponseSchema, projectSeriesSchema, seedResultSchema, type SeedResultView, type HistoryResponse, type ProjectSeriesView, type SeriesRowView } from '../shared/views';
 import { SeriesHistory } from './history';
 import { inputText } from './input';
 
@@ -122,6 +122,41 @@ const Detail = ({ seriesId, onClose }: { readonly seriesId: string; readonly onC
   );
 };
 
+const DevSeed = ({ siteUrl }: { readonly siteUrl: string }) => {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<SeedResultView | null>(null);
+
+  const seed = async () => {
+    setBusy(true);
+    try {
+      setResult(seedResultSchema.parse(await invoke('devSeed')));
+    } catch {
+      setResult({ kind: 'failed', message: 'Seeding stopped. Check the logs.' });
+    }
+    setBusy(false);
+  };
+
+  return (
+    <Inline space="space.100" alignBlock="center">
+      <Lozenge appearance="new">Dev</Lozenge>
+      <Button spacing="compact" isDisabled={busy} onClick={() => { void seed(); }}>
+        {busy ? 'Seeding…' : 'Seed demo backlog'}
+      </Button>
+      {result === null ? null : result.kind === 'seeded' ? (
+        <Text>
+          {`Created ${String(result.count)} tickets under `}
+          <Link href={`${siteUrl}/browse/${result.epic}`} openNewTab>
+            {result.epic}
+          </Link>
+          {'. Make it rolling from its ••• menu.'}
+        </Text>
+      ) : (
+        <Text color="color.text.danger">{result.message}</Text>
+      )}
+    </Inline>
+  );
+};
+
 const App = () => {
   const [view, setView] = useState<ProjectSeriesView | null>(null);
   const [error, setError] = useState(false);
@@ -150,7 +185,12 @@ const App = () => {
     return <Spinner />;
   }
   if (view.rows.length === 0) {
-    return <EmptyState header="No rolling epics" description="Open an epic and use Make rolling in its ••• menu." />;
+    return (
+      <Stack space="space.200">
+        <EmptyState header="No rolling epics" description="Open an epic and use Make rolling in its ••• menu." />
+        {view.dev ? <DevSeed siteUrl={view.siteUrl} /> : null}
+      </Stack>
+    );
   }
 
   const needle = query.trim().toLowerCase();
@@ -207,6 +247,7 @@ const App = () => {
         </Box>
         {selected === null ? null : <Detail seriesId={selected} onClose={() => { setSelected(null); }} />}
       </Inline>
+      {view.dev ? <DevSeed siteUrl={view.siteUrl} /> : null}
     </Stack>
   );
 };

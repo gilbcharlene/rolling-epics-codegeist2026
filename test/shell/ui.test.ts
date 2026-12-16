@@ -1,3 +1,4 @@
+import { noDemoAges } from '../../src/core/seed';
 import { describe, expect, it } from 'vitest';
 import { plainText } from '../../src/core/adf';
 import { dayOf, defaultNamingPattern } from '../../src/core/period';
@@ -30,7 +31,7 @@ const rolledOver = async () => {
   const series: StoredSeries = { id: epicKey, timeZone: 'UTC', siteUrl, record: seriesRecord(), failure: null };
   await setup.store.save(series);
   await setup.store.indexEpic(epicKey, epicKey);
-  await runRollover({ jira: setup.jira, store: setup.store, llm: fixedLlm('{"tickets":[]}'), now: 0, log: () => undefined }, epicKey, dayOf(2027, 1, 1));
+  await runRollover({ jira: setup.jira, store: setup.store, llm: fixedLlm('{"tickets":[]}'), now: 0, demoAges: noDemoAges, log: () => undefined }, epicKey, dayOf(2027, 1, 1));
   return setup;
 };
 

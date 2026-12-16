@@ -1,6 +1,7 @@
 import { judgmentCandidates } from '../core/cart';
 import { dayInZone, isoOfDay } from '../core/period';
 import { cartInputFor, periodsNeedingCart, planRollover, planStep, type RolloverSnapshot } from '../core/rollover';
+import { withDemoAges, type DemoAges } from '../core/seed';
 import { simulate } from '../core/simulate';
 import type { Day, IssueKey, Signal, Ticket } from '../core/types';
 import { executePlan, type ExecuteResult } from './execute';
@@ -12,6 +13,7 @@ export type RolloverDeps = {
   readonly store: StorePort;
   readonly llm: LlmPort;
   readonly now: number;
+  readonly demoAges: DemoAges;
   readonly log: (message: string, details: Readonly<Record<string, number | string>>) => void;
 };
 
@@ -31,8 +33,8 @@ const linkedOutside = (children: readonly Ticket[]): readonly IssueKey[] => {
 
 export const loadSnapshot = async (deps: RolloverDeps, series: StoredSeries, today: Day): Promise<RolloverSnapshot> => {
   const open = series.record.periods.filter((period) => !period.milestones.includes('closed')).map((period) => period.epic);
-  const children = await deps.jira.children(open, series.timeZone);
-  const related = await deps.jira.issues(linkedOutside(children), series.timeZone);
+  const children = withDemoAges(await deps.jira.children(open, series.timeZone), deps.demoAges);
+  const related = withDemoAges(await deps.jira.issues(linkedOutside(children), series.timeZone), deps.demoAges);
   return { today, siteUrl: series.siteUrl, record: series.record, children, related, agentSignals: new Map() };
 };
 
