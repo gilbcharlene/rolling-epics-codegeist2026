@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs';
+import Anthropic from '@anthropic-ai/sdk';
+import { AnthropicVertex } from '@anthropic-ai/vertex-sdk';
 import { z } from 'zod';
 import { dayOf } from '../src/core/period';
 import { buildPrompt, parseAgentSignals, promptVersion, type Prompt } from '../src/core/prompt';
@@ -58,21 +60,26 @@ const ticketOf = (raw: z.infer<typeof snapshotTicketSchema>): Ticket => ({
   reporter: { accountId: raw.reporter, active: true },
 });
 
-const replySchema = z.object({ content: z.array(z.object({ type: z.string(), text: z.string().optional() })) });
+type CreateMessage = (params: Anthropic.MessageCreateParamsNonStreaming) => Promise<Anthropic.Message>;
 
-const callClaude = async (prompt: Prompt, apiKey: string): Promise<string> => {
-  const response = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model: evalModel, max_tokens: 4000, system: prompt.system, messages: [{ role: 'user', content: prompt.user }] }),
-  });
-  if (!response.ok) {
-    throw new Error(`Anthropic API returned ${String(response.status)}`);
+const clientFromEnv = (): CreateMessage => {
+  const project = process.env['ANTHROPIC_VERTEX_PROJECT_ID'];
+  if (project === undefined || project === '') {
+    const client = new Anthropic();
+    return (params) => client.messages.create(params);
   }
-  return replySchema
-    .parse(await response.json())
-    .content.map((part) => part.text ?? '')
-    .join('');
+  const client = new AnthropicVertex({ projectId: project, region: process.env['CLOUD_ML_REGION'] ?? 'global' });
+  return (params) => client.messages.create(params);
+};
+
+const callClaude = async (create: CreateMessage, prompt: Prompt): Promise<string> => {
+  const response = await create({
+    model: evalModel,
+    max_tokens: 4000,
+    system: prompt.system,
+    messages: [{ role: 'user', content: prompt.user }],
+  });
+  return response.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('');
 };
 
 export type EvalResult = {
@@ -113,16 +120,10 @@ export const evaluateSnapshot = async (snapshot: Snapshot, complete: (prompt: Pr
 const main = async (): Promise<void> => {
   const snapshot = snapshotSchema.parse(JSON.parse(readFileSync(0, 'utf8')));
   const mock = process.env['EVAL_MOCK_REPLY'];
-  const apiKey = process.env['ANTHROPIC_API_KEY'];
   const complete =
-    mock !== undefined
-      ? () => Promise.resolve(mock)
-      : (prompt: Prompt) => {
-          if (apiKey === undefined || apiKey === '') {
-            throw new Error('Set ANTHROPIC_API_KEY, or EVAL_MOCK_REPLY for a dry run.');
-          }
-          return callClaude(prompt, apiKey);
-        };
+    mock === undefined
+      ? (prompt: Prompt) => callClaude(clientFromEnv(), prompt)
+      : () => Promise.resolve(mock);
   process.stdout.write(`${JSON.stringify(await evaluateSnapshot(snapshot, complete))}\n`);
 };
 
