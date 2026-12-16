@@ -100,13 +100,15 @@ const Report = ({ report, siteUrl, target, onRestore }: ReportProps) => {
           <Text weight="semibold">Weeded tickets</Text>
           {report.weeded.map((ticket) => (
             <Inline key={ticket.key} spread="space-between" alignBlock="center">
-              <Inline space="space.100" alignBlock="center">
-                <Link href={`${siteUrl}/browse/${ticket.key}`} openNewTab>
-                  {ticket.key}
-                </Link>
-                <Text>{ticket.summary}</Text>
-                <Tag text={ticket.reason} />
-              </Inline>
+              <Stack space="space.025">
+                <Inline space="space.100" alignBlock="center">
+                  <Link href={`${siteUrl}/browse/${ticket.key}`} openNewTab>
+                    {ticket.key}
+                  </Link>
+                  <Tag text={ticket.reason} />
+                </Inline>
+                <Text size="small">{ticket.summary}</Text>
+              </Stack>
               {ticket.restored ? (
                 <Lozenge appearance="success">Restored</Lozenge>
               ) : target === null ? null : (
@@ -147,9 +149,10 @@ type HistoryProps = {
   readonly detail: SeriesDetailView;
   readonly reload: () => Promise<void>;
   readonly showCartLink: boolean;
+  readonly scrollHeight: string | null;
 };
 
-export const SeriesHistory = ({ detail, reload, showCartLink }: HistoryProps) => {
+export const SeriesHistory = ({ detail, reload, showCartLink, scrollHeight }: HistoryProps) => {
   const [selected, setSelected] = useState<number | null>(null);
   const [showEarlier, setShowEarlier] = useState(false);
   const chosen = selected ?? defaultPeriod(detail.periods);
@@ -187,14 +190,17 @@ export const SeriesHistory = ({ detail, reload, showCartLink }: HistoryProps) =>
         </ButtonGroup>
       </Inline>
       {period === null ? null : (
+        <Box xcss={scrollHeight === null ? {} : { maxHeight: scrollHeight, overflow: 'auto' }}>
         <Stack space="space.150">
-          <Inline space="space.100" alignBlock="center">
-            <Link href={`${detail.siteUrl}/browse/${period.epic}`} openNewTab>
-              {period.epic}
-            </Link>
+          <Stack space="space.050">
+            <Inline space="space.100" alignBlock="center">
+              <Link href={`${detail.siteUrl}/browse/${period.epic}`} openNewTab>
+                {period.epic}
+              </Link>
+              <Lozenge appearance={stateAppearance[period.state]}>{stateLabels[period.state]}</Lozenge>
+            </Inline>
             <Text>{period.name}</Text>
-            <Lozenge appearance={stateAppearance[period.state]}>{stateLabels[period.state]}</Lozenge>
-          </Inline>
+          </Stack>
           {period.report !== null ? (
             <Report key={period.period} report={period.report} siteUrl={detail.siteUrl} target={target} onRestore={restore} />
           ) : period.state === 'closed' ? (
@@ -210,6 +216,7 @@ export const SeriesHistory = ({ detail, reload, showCartLink }: HistoryProps) =>
             </Inline>
           )}
         </Stack>
+        </Box>
       )}
     </Stack>
   );

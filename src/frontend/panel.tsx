@@ -486,7 +486,7 @@ const HistoryTab = () => {
   if (state === null) {
     return <Spinner />;
   }
-  return state.kind === 'series' ? <SeriesHistory detail={state.detail} reload={reload} showCartLink={false} /> : <Text>Not rolling.</Text>;
+  return state.kind === 'series' ? <SeriesHistory detail={state.detail} reload={reload} showCartLink={false} scrollHeight={null} /> : <Text>Not rolling.</Text>;
 };
 
 ForgeReconciler.render(<App />);
