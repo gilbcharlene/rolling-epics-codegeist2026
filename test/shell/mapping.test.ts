@@ -24,7 +24,7 @@ const raw = {
     votes: { votes: 2 },
     watches: { watchCount: 4 },
     labels: ['build'],
-    issuelinks: [{ outwardIssue: { key: 'TD-142' } }, { inwardIssue: { key: 'OPS-88' } }, {}],
+    issuelinks: [{ type: { name: 'Duplicate' }, outwardIssue: { key: 'TD-142' } }, { type: { name: 'Relates' }, inwardIssue: { key: 'OPS-88' } }, {}],
     reporter: { accountId: 'abc', active: false },
     timeoriginalestimate: null,
     parent: { key: 'TD-200' },
@@ -56,6 +56,7 @@ describe('mapping Jira issues', () => {
         watchers: 4,
         labels: ['build'],
         links: ['TD-142', 'OPS-88'],
+        duplicates: ['TD-142'],
         reporter: { accountId: 'abc', active: false },
       },
     });

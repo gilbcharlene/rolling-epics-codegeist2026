@@ -123,6 +123,16 @@ export class FakeJira implements JiraPort, SeedPort {
   link(kind: IssueLinkKind, from: IssueKey, to: IssueKey): Promise<void> {
     this.guard('link');
     this.links.push({ kind, from, to });
+    for (const [side, other] of [[from, to], [to, from]] as const) {
+      const found = this.issuesByKey.get(side);
+      if (found !== undefined) {
+        found.ticket = {
+          ...found.ticket,
+          links: [...found.ticket.links, other],
+          duplicates: kind === 'duplicate' ? [...found.ticket.duplicates, other] : found.ticket.duplicates,
+        };
+      }
+    }
     return Promise.resolve();
   }
 

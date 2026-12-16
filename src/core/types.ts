@@ -101,6 +101,7 @@ export type Ticket = {
   readonly watchers: number;
   readonly labels: readonly string[];
   readonly links: readonly IssueKey[];
+  readonly duplicates: readonly IssueKey[];
   readonly reporter: Reporter;
 };
 

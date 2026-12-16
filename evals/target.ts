@@ -16,6 +16,7 @@ const snapshotTicketSchema = z.object({
   status: z.enum(['not-started', 'in-progress', 'done']).default('not-started'),
   labels: z.array(z.string()).default([]),
   links: z.array(z.string()).default([]),
+  duplicates: z.array(z.string()).default([]),
   reporter: z.string().default(''),
   createdDaysAgo: z.number().int().nonnegative().default(200),
   updatedDaysAgo: z.number().int().nonnegative().default(150),
@@ -52,7 +53,8 @@ const ticketOf = (raw: z.infer<typeof snapshotTicketSchema>): Ticket => ({
   votes: 0,
   watchers: 1,
   labels: raw.labels,
-  links: raw.links.flatMap((link) => toIssueKey(link) ?? []),
+  links: [...raw.links, ...raw.duplicates].flatMap((link) => toIssueKey(link) ?? []),
+  duplicates: raw.duplicates.flatMap((link) => toIssueKey(link) ?? []),
   reporter: { accountId: raw.reporter, active: true },
 });
 

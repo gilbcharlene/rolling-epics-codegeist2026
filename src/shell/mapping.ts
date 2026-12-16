@@ -38,6 +38,8 @@ export const baseFields = [
 
 const linkedSchema = z.object({ key: z.string() });
 
+const duplicateLinkType = /duplicat/i;
+
 const rawIssueSchema = z.object({
   key: z.string(),
   fields: z.looseObject({
@@ -52,7 +54,7 @@ const rawIssueSchema = z.object({
     watches: z.object({ watchCount: z.number() }).nullish(),
     labels: z.array(z.string()).nullish(),
     issuelinks: z
-      .array(z.object({ inwardIssue: linkedSchema.optional(), outwardIssue: linkedSchema.optional() }))
+      .array(z.object({ type: z.object({ name: z.string() }).optional(), inwardIssue: linkedSchema.optional(), outwardIssue: linkedSchema.optional() }))
       .nullish(),
     reporter: z.object({ accountId: z.string(), active: z.boolean().optional() }).nullish(),
     timeoriginalestimate: z.number().nullish(),
@@ -130,6 +132,9 @@ export const toTicket = (raw: unknown, ids: FieldIds, timeZone: string): MappedT
     watchers: fields.watches?.watchCount ?? 0,
     labels: fields.labels ?? [],
     links: keysOf((fields.issuelinks ?? []).map((link) => link.inwardIssue?.key ?? link.outwardIssue?.key)),
+    duplicates: keysOf(
+      (fields.issuelinks ?? []).filter((link) => duplicateLinkType.test(link.type?.name ?? '')).map((link) => link.inwardIssue?.key ?? link.outwardIssue?.key),
+    ),
     reporter: { accountId: fields.reporter?.accountId ?? '', active: fields.reporter?.active ?? true },
   };
   return { ticket, parent: fields.parent === null || fields.parent === undefined ? null : toIssueKey(fields.parent.key) };

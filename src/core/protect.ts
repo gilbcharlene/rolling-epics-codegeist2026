@@ -26,7 +26,7 @@ export const protectionOf = (ticket: Ticket, context: ProtectContext): Protectio
   }
   const active = ticket.links.filter((key) => {
     const linked = context.snapshot.get(key);
-    return key !== ticket.key && linked !== undefined && isActive(linked, context);
+    return key !== ticket.key && !ticket.duplicates.includes(key) && linked !== undefined && isActive(linked, context);
   });
   const [first, ...rest] = active;
   return first === undefined ? null : { kind: 'active-links', keys: [first, ...rest] };

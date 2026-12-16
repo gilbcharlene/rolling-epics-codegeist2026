@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { isoOfDay } from './period';
 import { toIssueKey, type IssueKey, type Signal, type Ticket } from './types';
 
-export const promptVersion = 'weeding-v1';
+export const promptVersion = 'weeding-v2';
 
 const maxDescription = 1500;
 const maxEvidence = 200;
@@ -30,6 +30,7 @@ const promptTicket = (ticket: Ticket): Readonly<Record<string, unknown>> => ({
   description: ticket.description.slice(0, maxDescription),
   labels: ticket.labels,
   links: ticket.links,
+  duplicates: ticket.duplicates,
   created: isoOfDay(ticket.created),
   updated: isoOfDay(ticket.updated),
 });

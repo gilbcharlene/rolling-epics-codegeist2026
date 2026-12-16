@@ -75,6 +75,7 @@ export const openTicketArb = (today: Day): fc.Arbitrary<OpenTicket> =>
       watchers: fc.nat(3),
       labels: fc.subarray(['keep', 'backend', 'Keep']),
       links: fc.array(issueKeyArb, { maxLength: 3 }),
+      duplicateCount: fc.nat(3),
       reporterActive: fc.boolean(),
     })
     .map((raw): OpenTicket => {
@@ -95,6 +96,7 @@ export const openTicketArb = (today: Day): fc.Arbitrary<OpenTicket> =>
         watchers: raw.watchers,
         labels: raw.labels,
         links: raw.links,
+        duplicates: raw.links.slice(0, raw.duplicateCount),
         reporter: { accountId: 'reporter', active: raw.reporterActive },
       };
     });

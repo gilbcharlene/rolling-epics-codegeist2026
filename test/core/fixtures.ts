@@ -25,6 +25,7 @@ export const child = (overrides: Partial<Child>): Child => ({
   watchers: 2,
   labels: [],
   links: [],
+  duplicates: [],
   reporter: { accountId: reporter, active: true },
   ...overrides,
 });

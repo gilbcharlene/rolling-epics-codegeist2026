@@ -27,6 +27,7 @@ const ticket = (overrides: Partial<OpenTicket>): OpenTicket => ({
   watchers: 2,
   labels: [],
   links: [],
+  duplicates: [],
   reporter: { accountId: 'reporter', active: true },
   ...overrides,
 });
@@ -117,6 +118,10 @@ describe('recommendations', () => {
     expect(linked.recommended).toEqual({ kind: 'roll-over' });
     expect(letters(linked.reasons)).toEqual(['U', 'I']);
     expect(noteOf(linked)).toBe('Linked work is active (TD-9).');
+
+    const duplicate = assess(ticket({ ...stale, links: [active.key], duplicates: [active.key] }), context({ snapshot: new Map([[active.key, active]]) }));
+    expect(duplicate.recommended.kind).toBe('weed');
+    expect(noteOf(duplicate)).not.toBe('Linked work is active (TD-9).');
   });
 
   it('cites the rollover count as evidence', () => {

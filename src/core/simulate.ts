@@ -57,6 +57,7 @@ const step = (snapshot: RolloverSnapshot, op: PlanOp): RolloverSnapshot => {
         children: updateChild(snapshot.children, op.from, (child) => ({
           ...child,
           links: [...child.links, op.to],
+          duplicates: op.link === 'duplicate' ? [...child.duplicates, op.to] : child.duplicates,
         })),
       };
     case 'move': {

@@ -50,6 +50,8 @@ describe('the demo seed', () => {
     const weeds = aged.cart?.items.filter((item) => item.recommended.kind === 'weed').map((item) => item.summary) ?? [];
     expect(weeds).toContain('Fix things in CI');
     expect(weeds).not.toContain('Pin base image digests');
+    expect(weeds).toContain('Remove v1 webhooks');
+    expect(weeds).toContain('Drop the legacy webhook table');
     const fresh = await cartOf(false);
     expect(fresh.cart?.items.flatMap((item) => item.reasons)).toEqual([]);
   });
