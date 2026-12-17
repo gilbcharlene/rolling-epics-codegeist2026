@@ -67,11 +67,11 @@ const plural = (count: number, word: string) => `${String(count)} ${word}${count
 const head = {
   cells: [
     { key: 'select', content: '', width: 4 },
-    { key: 'ticket', content: 'Ticket', width: 30 },
+    { key: 'ticket', content: 'Ticket', width: 26 },
     { key: 'history', content: 'History', width: 10 },
     { key: 'why', content: "Why it's in the cart (MUSTIE)", width: 26 },
     { key: 'recommendation', content: 'Recommendation', width: 13 },
-    { key: 'decision', content: 'Your decision', width: 17 },
+    { key: 'decision', content: 'Your decision', width: 21 },
   ],
 };
 
