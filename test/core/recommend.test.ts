@@ -47,6 +47,12 @@ const context = (overrides: Partial<RecommendContext> = {}): RecommendContext =>
 const letters = (signals: readonly Signal[]): readonly string[] => signals.map((signal) => signal.letter);
 
 describe('recommendations', () => {
+  it('weeds on the most specific reason, with untouched last', () => {
+    const agent = new Map([[key('TD-1'), [{ letter: 'T' as const, source: 'agent' as const, evidence: 'vague summary' }]]]);
+    const result = assess(ticket({ issueType: 'Bug', description: '', estimate: null, created: dayOf(2026, 3, 1), updated: dayOf(2026, 4, 1) }), context({ agentSignals: agent }));
+    expect(result.recommended).toMatchObject({ kind: 'weed', reason: { letter: 'T', source: 'agent' } });
+  });
+
   it('weeds a stale bug with no description', () => {
     const result = assess(
       ticket({ issueType: 'Bug', description: '', estimate: null, created: dayOf(2026, 3, 1), updated: dayOf(2026, 4, 1) }),
@@ -55,7 +61,7 @@ describe('recommendations', () => {
     expect(letters(result.reasons)).toEqual(['U', 'I']);
     expect(result.recommended).toEqual({
       kind: 'weed',
-      reason: { letter: 'I', source: 'rule', evidence: 'untouched for 3 periods' },
+      reason: { letter: 'U', source: 'rule', evidence: 'no description, acceptance criteria or estimate' },
     });
     expect(result.reasons[0]?.evidence).toBe('no description, acceptance criteria or estimate');
   });

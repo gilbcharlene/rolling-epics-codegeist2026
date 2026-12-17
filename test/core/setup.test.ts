@@ -87,7 +87,7 @@ describe('the cart view', () => {
   });
 
   it('turns choices into requests the apply planner accepts', () => {
-    expect(staleItem && requestFor(staleItem, 'weed')).toMatchObject({ key: 'TD-2', decision: { kind: 'weed', reason: { letter: 'I' } } });
+    expect(staleItem && requestFor(staleItem, 'weed')).toMatchObject({ key: 'TD-2', decision: { kind: 'weed', reason: { letter: 'U' } } });
     expect(freshItem && requestFor(freshItem, 'weed')).toBeNull();
     expect(freshItem && requestFor(freshItem, 'stay')).toBeNull();
     expect(activeItem && requestFor(activeItem, 'stay')).toEqual({ key: 'TD-3', decision: { kind: 'stay' } });

@@ -53,6 +53,14 @@ export const agentCart = async (deps: AgentDeps, viewed: IssueKey): Promise<Agen
     reviewCloses: view.cart.closesOn,
     daysLeft: view.cart.daysLeft,
     rollsOverTo: view.cart.next,
+    counts: {
+      total: view.cart.rows.length,
+      decided: view.cart.rows.filter((row) => row.applied !== null).length,
+      recommended: Object.fromEntries(
+        Object.entries(choiceLabels).map(([choice, label]) => [label, view.cart?.rows.filter((row) => row.recommended === choice).length ?? 0]),
+      ),
+    },
+    countsNote: 'Quote these counts. Do not count the tickets yourself.',
     tickets: view.cart.rows.map((row) => ({
       key: row.key,
       summary: row.summary,

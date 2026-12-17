@@ -50,7 +50,7 @@ export type InProgressAssessment = AssessmentBase & {
 
 export type Assessment = NotStartedAssessment | InProgressAssessment;
 
-const weedPriority: readonly MustieLetter[] = ['S', 'E', 'M', 'I', 'U', 'T'];
+const weedPriority: readonly MustieLetter[] = ['S', 'E', 'M', 'T', 'U', 'I'];
 
 export const primaryReason = (reasons: readonly Signal[]): Signal | null => {
   for (const letter of weedPriority) {
