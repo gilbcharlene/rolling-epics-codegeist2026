@@ -6,6 +6,18 @@ const keyArb = fc.tuple(fc.constantFrom('TD', 'MOBL', 'A1'), fc.integer({ min: 1
 const choiceArb = fc.constantFrom('weed', 'roll-over', 'stay');
 
 describe('parseDecisions', () => {
+  it('reads a weed with the reason the user gave', () => {
+    expect(parseDecisions('TD-1=weed trivial, TD-2=weed-Irrelevant, TD-3: weed as superseded')).toEqual({
+      kind: 'parsed',
+      pairs: [
+        { key: 'TD-1', choice: 'weed:T' },
+        { key: 'TD-2', choice: 'weed:I' },
+        { key: 'TD-3', choice: 'weed:S' },
+      ],
+    });
+    expect(parseDecisions('TD-1=weed boring').kind).toBe('invalid');
+  });
+
   it('reads back every well-formed list, whatever the spacing and case', () => {
     fc.assert(
       fc.property(fc.uniqueArray(keyArb, { minLength: 1, maxLength: maxDecisions }), fc.array(choiceArb, { minLength: maxDecisions, maxLength: maxDecisions }), (keys, choices) => {
@@ -33,7 +45,7 @@ describe('parseDecisions', () => {
         { key: 'TD-3', choice: 'roll-over' },
       ],
     });
-    expect(parseDecisions('TD-1=delete')).toEqual({ kind: 'invalid', problems: ['"TD-1=delete" needs weed, roll-over or stay.'] });
+    expect(parseDecisions('TD-1=delete')).toEqual({ kind: 'invalid', problems: ['"TD-1=delete" needs weed, weed-<reason>, roll-over or stay.'] });
     expect(parseDecisions('weed TD-1')).toMatchObject({ kind: 'invalid' });
     expect(parseDecisions('TD-1=weed, TD-1=stay')).toEqual({ kind: 'invalid', problems: ['TD-1 has two different decisions.'] });
     expect(parseDecisions(' , ')).toEqual({ kind: 'invalid', problems: ['No decisions given.'] });

@@ -72,7 +72,7 @@ modules:
           title: Decisions
           type: string
           required: true
-          description: Comma-separated ticket=decision pairs, where decision is weed, roll-over or stay. Example TD-131=weed,TD-129=weed
+          description: Comma-separated ticket=decision pairs, where decision is weed, weed-<reason>, roll-over or stay. Reason is misleading, ugly, superseded, trivial, irrelevant or elsewhere. Example TD-131=weed,TD-140=weed-irrelevant
     - key: apply-decisions
       name: Apply decisions
       function: rovo-apply

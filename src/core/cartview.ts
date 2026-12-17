@@ -3,10 +3,27 @@ import type { CartItem } from './cart';
 import { formatDay, periodRange } from './period';
 import { noteOf, primaryReason } from './recommend';
 import { decisionFor, type PeriodRecord } from './record';
-import { assertNever, mustieNames, type Cadence, type Day, type InProgressDecision, type IssueKey, type MustieLetter, type PositiveInt } from './types';
+import { assertNever, mustieLetters, mustieNames, type Cadence, type Day, type InProgressDecision, type IssueKey, type MustieLetter, type PositiveInt } from './types';
 
 export type Choice = 'roll-over' | 'stay' | 'weed';
 export type Filter = 'all' | Choice;
+export type ReviewerWeed = `weed:${MustieLetter}`;
+export type DraftChoice = Choice | ReviewerWeed;
+
+export const reviewerWeeds: readonly ReviewerWeed[] = mustieLetters.map((letter) => `weed:${letter}` as const);
+
+export const isDraftChoice = (value: unknown): value is DraftChoice =>
+  value === 'roll-over' || value === 'stay' || value === 'weed' || reviewerWeeds.some((each) => each === value);
+
+export const reviewerLetter = (draft: DraftChoice): MustieLetter | null =>
+  mustieLetters.find((letter) => draft === `weed:${letter}`) ?? null;
+
+export const baseChoice = (draft: DraftChoice): Choice => (reviewerLetter(draft) === null ? (draft as Choice) : 'weed');
+
+export const draftLabel = (draft: DraftChoice): string => {
+  const letter = reviewerLetter(draft);
+  return letter === null ? choiceLabels[baseChoice(draft)] : `Weed · ${mustieNames[letter]}`;
+};
 
 export const choiceLabels: Readonly<Record<Choice, string>> = { 'roll-over': 'Roll over', stay: 'Stay', weed: 'Weed' };
 export const filters: readonly Filter[] = ['all', 'weed', 'roll-over', 'stay'];
@@ -20,6 +37,7 @@ export type CartRow = {
   readonly issueType: string;
   readonly recommended: Choice;
   readonly choices: readonly Choice[];
+  readonly options: readonly DraftChoice[];
   readonly applied: Choice | null;
   readonly tags: readonly ReasonTag[];
   readonly why: string;
@@ -46,6 +64,11 @@ export const choicesFor = (item: CartItem): readonly Choice[] => {
   return item.bucket === 'in-progress' ? ['stay', 'roll-over', ...weed] : ['roll-over', ...weed];
 };
 
+export const optionsFor = (item: CartItem): readonly DraftChoice[] => {
+  const choices = choicesFor(item);
+  return choices.includes('weed') ? choices : [...choices, ...reviewerWeeds];
+};
+
 const historyOf = (count: number): string => {
   if (count === 0) {
     return '';
@@ -70,6 +93,7 @@ export const cartRow = (period: PeriodRecord, item: CartItem): CartRow => {
     issueType: item.issueType,
     recommended: choiceOf(item.recommended),
     choices: choicesFor(item),
+    options: optionsFor(item),
     applied: applied === undefined ? null : choiceOf(applied.decision),
     tags: item.reasons.map((reason) => ({ letter: reason.letter, name: mustieNames[reason.letter], byAgent: reason.source === 'agent' })),
     why: [...item.reasons.map((reason) => reason.evidence), ...item.evidence, noteOf(item)].map(sentence).filter((each) => each !== '').join(' '),
@@ -94,7 +118,12 @@ export const reviewWindow = (cadence: Cadence, period: PeriodRecord, reviewDays:
   return { closes, closesOn: formatDay(closes), daysLeft: Math.max(0, closes - today) };
 };
 
-export const requestFor = (item: CartItem, choice: Choice): DecisionRequest | null => {
+export const requestFor = (item: CartItem, draft: DraftChoice): DecisionRequest | null => {
+  const letter = reviewerLetter(draft);
+  if (letter !== null) {
+    return { key: item.key, decision: { kind: 'weed', reason: { letter, source: 'reviewer' } } };
+  }
+  const choice = baseChoice(draft);
   switch (choice) {
     case 'roll-over':
       return { key: item.key, decision: { kind: 'roll-over' } };

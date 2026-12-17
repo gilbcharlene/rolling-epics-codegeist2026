@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { buildCart } from '../../src/core/cart';
-import { cartRow, choicesFor, filterCounts, requestFor, reviewWindow, shownRows } from '../../src/core/cartview';
+import { cartRow, choicesFor, draftLabel, filterCounts, optionsFor, requestFor, reviewWindow, shownRows } from '../../src/core/cartview';
 import { dayOf, isoOfDay, periodIndexOf, periodRange, periodStart } from '../../src/core/period';
 import { defaultSetupForm, readSetup, type SetupForm } from '../../src/core/setup';
 import type { Day, PositiveInt } from '../../src/core/types';
@@ -117,5 +117,28 @@ describe('the cart view', () => {
     expect(reviewWindow(quarterly, period, 14 as PositiveInt, end)).toEqual({ closes: end + 14, closesOn: 'Jan 15, 2027', daysLeft: 14 });
     expect(reviewWindow(quarterly, period, 14 as PositiveInt, (end + 30) as Day).daysLeft).toBe(0);
     expect(periodStart(quarterly, periodIndexOf(quarterly, end))).toBe(end);
+  });
+});
+
+describe('weeding on the reviewer\'s reason', () => {
+  const unflagged = buildCart({
+    cadence: quarterly,
+    period: q4,
+    epic: epicKey,
+    today: dayOf(2027, 1, 1),
+    windowCloses: dayOf(2027, 1, 15),
+    overrides: {},
+    children: [child({ key: key('TD-9'), parent: epicKey, bucket: 'not-started', created: dayOf(2026, 12, 1), updated: dayOf(2026, 12, 1) })],
+    related: [],
+    history: new Map(),
+    agentSignals: new Map(),
+  }).items[0];
+
+  it('offers a weed for every MUSTIE reason when nothing was flagged', () => {
+    expect(unflagged?.reasons).toEqual([]);
+    expect(unflagged && optionsFor(unflagged)).toEqual(['roll-over', 'weed:M', 'weed:U', 'weed:S', 'weed:T', 'weed:I', 'weed:E']);
+    expect(unflagged && requestFor(unflagged, 'weed')).toBeNull();
+    expect(unflagged && requestFor(unflagged, 'weed:T')).toEqual({ key: 'TD-9', decision: { kind: 'weed', reason: { letter: 'T', source: 'reviewer' } } });
+    expect(draftLabel('weed:T')).toBe('Weed · Trivial');
   });
 });

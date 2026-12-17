@@ -79,7 +79,10 @@ export type Signal =
 
 export type RollOver = { readonly kind: 'roll-over' };
 export type Stay = { readonly kind: 'stay' };
-export type Weed = { readonly kind: 'weed'; readonly reason: Signal };
+export type ReviewerReason = { readonly letter: MustieLetter; readonly source: 'reviewer' };
+export type WeedReason = Signal | ReviewerReason;
+
+export type Weed = { readonly kind: 'weed'; readonly reason: WeedReason };
 
 export type NotStartedDecision = RollOver | Weed;
 export type InProgressDecision = RollOver | Stay | Weed;

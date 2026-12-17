@@ -99,6 +99,14 @@ describe('applying decisions', () => {
     expect(ops[2]).toEqual({ kind: 'link-issues', link: 'duplicate', from: key('TD-131'), to: key('TD-142') });
   });
 
+  it('weeds on the reviewer\'s reason without a link', () => {
+    const result = planApply(input([{ key: key('TD-131'), decision: { kind: 'weed', reason: { letter: 'S', source: 'reviewer' } } }]));
+    const ops = result.kind === 'planned' ? result.ops : [];
+    expect(kinds(ops)).toEqual(['comment', 'add-label', 'close-ticket', 'record-decision']);
+    expect(ops[0]?.kind === 'comment' ? plainText(ops[0].body) : '').toContain("Reason: Superseded (reviewer's call).");
+    expect(ops[1]).toEqual({ kind: 'add-label', issue: key('TD-131'), label: 'weeded-superseded' });
+  });
+
   it('skips the reporter mention when the reporter approves', () => {
     const result = planApply(input([{ key: key('TD-118'), decision: { kind: 'weed', reason: { letter: 'I', source: 'rule', evidence: 'untouched for 3 periods' } } }], reporter));
     const ops = result.kind === 'planned' ? result.ops : [];

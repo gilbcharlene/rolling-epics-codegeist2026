@@ -11,7 +11,7 @@ import {
   type IssueKey,
   type NonEmpty,
   type PeriodIndex,
-  type Signal,
+  type WeedReason,
 } from './types';
 
 export type DecisionRequest = { readonly key: IssueKey; readonly decision: InProgressDecision };
@@ -40,9 +40,12 @@ export type ApplyResult =
   | { readonly kind: 'planned'; readonly ops: readonly PlanOp[] }
   | { readonly kind: 'rejected'; readonly problems: NonEmpty<ApplyProblem> };
 
-export const weededLabel = (signal: Signal): string => `weeded-${mustieNames[signal.letter].toLowerCase()}`;
+export const weededLabel = (signal: WeedReason): string => `weeded-${mustieNames[signal.letter].toLowerCase()}`;
 
-export const reasonText = (signal: Signal): string => {
+export const reasonText = (signal: WeedReason): string => {
+  if (signal.source === 'reviewer') {
+    return `${mustieNames[signal.letter]} (reviewer's call)`;
+  }
   switch (signal.letter) {
     case 'S':
       return `Superseded by ${signal.by}`;
@@ -82,12 +85,31 @@ const problemOf = (
     case 'roll-over':
       return input.next === null ? 'no-next-epic' : null;
     case 'weed': {
-      const reason = request.decision.reason;
-      const target = reason.letter === 'S' ? reason.by : reason.letter === 'E' ? reason.at : null;
-      return target === request.key ? 'points-to-itself' : null;
+      return linkOf(request.decision.reason)?.to === request.key ? 'points-to-itself' : null;
     }
     default:
       return assertNever(request.decision);
+  }
+};
+
+type ReasonLink = { readonly link: 'duplicate' | 'relates'; readonly to: IssueKey };
+
+const linkOf = (reason: WeedReason): ReasonLink | null => {
+  if (reason.source === 'reviewer') {
+    return null;
+  }
+  switch (reason.letter) {
+    case 'S':
+      return { link: 'duplicate', to: reason.by };
+    case 'E':
+      return { link: 'relates', to: reason.at };
+    case 'M':
+    case 'U':
+    case 'T':
+    case 'I':
+      return null;
+    default:
+      return assertNever(reason);
   }
 };
 
@@ -96,7 +118,7 @@ const approvedBy = (approver: string): readonly AdfInline[] => [text(' Approved 
 const reporterNote = (item: CartItem, approver: string): readonly AdfInline[] =>
   item.reporter === approver || item.reporter === '' ? [] : [text(' Reporter: '), mention(item.reporter), text('.')];
 
-const weedOps = (item: CartItem, reason: Signal, input: ApplyInput, label: string): readonly PlanOp[] => {
+const weedOps = (item: CartItem, reason: WeedReason, input: ApplyInput, label: string): readonly PlanOp[] => {
   const comment: PlanOp = {
     kind: 'comment',
     issue: item.key,
@@ -109,12 +131,8 @@ const weedOps = (item: CartItem, reason: Signal, input: ApplyInput, label: strin
       ),
     ),
   };
-  const links: readonly PlanOp[] =
-    reason.letter === 'S'
-      ? [{ kind: 'link-issues', link: 'duplicate', from: item.key, to: reason.by }]
-      : reason.letter === 'E'
-        ? [{ kind: 'link-issues', link: 'relates', from: item.key, to: reason.at }]
-        : [];
+  const link = linkOf(reason);
+  const links: readonly PlanOp[] = link === null ? [] : [{ kind: 'link-issues', link: link.link, from: item.key, to: link.to }];
   return [
     comment,
     { kind: 'add-label', issue: item.key, label: weededLabel(reason) },

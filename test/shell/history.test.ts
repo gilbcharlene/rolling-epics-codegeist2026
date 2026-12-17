@@ -102,7 +102,7 @@ describe('the Weeding agent', () => {
     expect(errorOrNothing(await agentApply(deps(utc(2027, 1, 5) + previewLifetimeMs + 1), id)).error).toContain('expired');
     expect(jira.issuesByKey.get(key('TD-2'))?.ticket.bucket).toBe('not-started');
     expect(await agentPrepare(deps(utc(2027, 1, 5)), epicKey, 'TD-1=stay')).toEqual({ error: "TD-1 can't be set that way." });
-    expect(await agentPrepare(deps(utc(2027, 1, 5)), epicKey, 'TD-2=delete')).toEqual({ error: '"TD-2=delete" needs weed, roll-over or stay.' });
+    expect(await agentPrepare(deps(utc(2027, 1, 5)), epicKey, 'TD-2=delete')).toEqual({ error: '"TD-2=delete" needs weed, weed-<reason>, roll-over or stay.' });
     expect(errorOrNothing(await agentPrepare(deps(utc(2027, 1, 5)), key('TD-1'), 'TD-2=weed')).error).toContain("isn't a rolling epic");
   });
 });

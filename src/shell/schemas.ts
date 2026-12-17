@@ -22,6 +22,7 @@ import {
   type PositiveInt,
   type Series,
   type Signal,
+  type WeedReason,
 } from '../core/types';
 import type { FailureNotice, StoredPreview, StoredSeries } from './ports';
 
@@ -41,7 +42,12 @@ export const signalSchema: z.ZodType<Signal> = z.union([
 
 const rollOverSchema = z.object({ kind: z.literal('roll-over') });
 const staySchema = z.object({ kind: z.literal('stay') });
-const weedSchema = z.object({ kind: z.literal('weed'), reason: signalSchema });
+export const weedReasonSchema: z.ZodType<WeedReason> = z.union([
+  signalSchema,
+  z.object({ letter: z.enum(['M', 'U', 'S', 'T', 'I', 'E']), source: z.literal('reviewer') }),
+]);
+
+const weedSchema = z.object({ kind: z.literal('weed'), reason: weedReasonSchema });
 
 const notStartedDecisionSchema: z.ZodType<NotStartedDecision> = z.union([rollOverSchema, weedSchema]);
 export const decisionSchema: z.ZodType<InProgressDecision> = z.union([rollOverSchema, staySchema, weedSchema]);
@@ -79,7 +85,7 @@ const reportSchema: z.ZodType<Report> = z.object({
   finished: z.array(reportLineSchema),
   rolledOver: z.array(reportLineSchema),
   leftOpen: z.array(reportLineSchema),
-  weeded: z.array(reportLineSchema.extend({ reason: signalSchema })),
+  weeded: z.array(reportLineSchema.extend({ reason: weedReasonSchema })),
   byReason: z.array(z.object({ letter: letterSchema, count: z.number().int().nonnegative() })),
   approvers: z.array(z.string()),
   closedOn: daySchema,
@@ -91,7 +97,7 @@ export const storedPreviewSchema: z.ZodType<StoredPreview> = z.object({
   id: z.string(),
   accountId: z.string(),
   epic: issueKeySchema,
-  pairs: z.array(z.object({ key: z.string(), choice: z.enum(['weed', 'roll-over', 'stay']) })),
+  pairs: z.array(z.object({ key: z.string(), choice: z.enum(['roll-over', 'stay', 'weed', 'weed:M', 'weed:U', 'weed:S', 'weed:T', 'weed:I', 'weed:E']) })),
   expiresAt: z.number(),
   progress: z
     .discriminatedUnion('kind', [

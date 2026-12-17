@@ -2,10 +2,10 @@ import { bullets, doc, link, mention, paragraph, strong, text, type AdfBlock, ty
 import { reasonText } from './apply';
 import { periodLabel } from './period';
 import type { Child, PeriodRecord } from './record';
-import { mustieLetters, mustieNames, type Cadence, type Day, type IssueKey, type MustieLetter, type PeriodIndex, type Signal } from './types';
+import { mustieLetters, mustieNames, type Cadence, type Day, type IssueKey, type MustieLetter, type PeriodIndex, type WeedReason } from './types';
 
 export type ReportLine = { readonly key: IssueKey; readonly summary: string };
-export type WeededLine = ReportLine & { readonly reason: Signal };
+export type WeededLine = ReportLine & { readonly reason: WeedReason };
 export type ReasonCount = { readonly letter: MustieLetter; readonly count: number };
 
 export type Report = {

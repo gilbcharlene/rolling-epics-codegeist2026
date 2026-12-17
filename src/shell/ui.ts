@@ -1,5 +1,5 @@
 import { planApply, type DecisionRequest } from '../core/apply';
-import { cartRow, requestFor, reviewWindow, type Choice } from '../core/cartview';
+import { cartRow, requestFor, reviewWindow, type DraftChoice } from '../core/cartview';
 import { epicName, formatDay, isoOfDay, nextPeriod, periodLabel, periodRange } from '../core/period';
 import { hasMilestone, periodRecord, startSeries, type PeriodRecord, type PlanOp, type RollingConfig, type SeriesRecord } from '../core/record';
 import { problemText, readSetup, repeatsOptions, type SetupForm } from '../core/setup';
@@ -130,7 +130,7 @@ export const panelView = async (deps: UiDeps, epic: IssueKey, siteUrl: string): 
         : {
             rows: rows.flatMap((row) => {
               const status = statuses.get(row.key);
-              return status === undefined ? [] : [{ ...row, tags: [...row.tags], choices: [...row.choices], status }];
+              return status === undefined ? [] : [{ ...row, tags: [...row.tags], choices: [...row.choices], options: [...row.options], status }];
             }),
             closesOn: window.closesOn,
             daysLeft: window.daysLeft,
@@ -139,7 +139,7 @@ export const panelView = async (deps: UiDeps, epic: IssueKey, siteUrl: string): 
   };
 };
 
-export type ChoiceRequest = { readonly key: string; readonly choice: Choice };
+export type ChoiceRequest = { readonly key: string; readonly choice: DraftChoice };
 
 export type ChoicePlan =
   | { readonly kind: 'planned'; readonly series: StoredSeries; readonly ops: readonly PlanOp[]; readonly requests: readonly DecisionRequest[] }

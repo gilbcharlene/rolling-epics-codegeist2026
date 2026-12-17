@@ -61,6 +61,7 @@ export const agentCart = async (deps: AgentDeps, viewed: IssueKey): Promise<Agen
       ),
     },
     countsNote: 'Quote these counts. Do not count the tickets yourself.',
+    weedingNote: 'Any ticket can be weeded. A ticket with no MUSTIE reason needs the user\'s reason: send KEY=weed-<reason>.',
     tickets: view.cart.rows.map((row) => ({
       key: row.key,
       summary: row.summary,
@@ -133,7 +134,7 @@ export const agentPrepare = async (deps: AgentDeps, viewed: IssueKey, decisions:
       key: request.key,
       summary: item?.summary ?? '',
       choice: choiceOf(request.decision),
-      reason: request.decision.kind === 'weed' ? mustieNames[request.decision.reason.letter] : null,
+      reason: request.decision.kind === 'weed' ? `${mustieNames[request.decision.reason.letter]}${request.decision.reason.source === 'reviewer' ? ' (your call)' : ''}` : null,
       nextName,
     };
   });

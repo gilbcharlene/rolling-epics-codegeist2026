@@ -1,6 +1,7 @@
-import { choiceLabels, type Choice } from './cartview';
+import { choiceLabels, type Choice, type DraftChoice } from './cartview';
+import { mustieLetters, mustieNames } from './types';
 
-export type DecisionPair = { readonly key: string; readonly choice: Choice };
+export type DecisionPair = { readonly key: string; readonly choice: DraftChoice };
 
 export type ParsedDecisions =
   | { readonly kind: 'parsed'; readonly pairs: readonly DecisionPair[] }
@@ -15,6 +16,16 @@ const choiceWords: Readonly<Record<string, Choice>> = {
   keep: 'stay',
 };
 
+const draftOf = (words: string): DraftChoice | undefined => {
+  const plain = choiceWords[words];
+  if (plain !== undefined) {
+    return plain;
+  }
+  const match = /^weed[\s-]+(?:as\s+)?([a-z]+)$/.exec(words);
+  const letter = mustieLetters.find((each) => mustieNames[each].toLowerCase() === match?.[1]);
+  return letter === undefined ? undefined : `weed:${letter}`;
+};
+
 const keyPattern = /^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/;
 
 export const maxDecisions = 10;
@@ -25,15 +36,15 @@ export const parseDecisions = (text: string): ParsedDecisions => {
     .map((part) => part.trim())
     .filter((part) => part !== '');
   const problems: string[] = [];
-  const pairs = new Map<string, Choice>();
+  const pairs = new Map<string, DraftChoice>();
   for (const part of parts) {
-    const [rawKey = '', rawChoice = ''] = part.split(/[=:]/).map((each) => each.trim());
+    const [rawKey = '', ...rest] = part.split(/[=:]/).map((each) => each.trim());
     const key = rawKey.toUpperCase();
-    const choice = choiceWords[rawChoice.toLowerCase()];
+    const choice = draftOf(rest.join(' ').toLowerCase().replace(/\s+/g, ' '));
     if (!keyPattern.test(key)) {
       problems.push(`"${part}" has no valid ticket key.`);
     } else if (choice === undefined) {
-      problems.push(`"${part}" needs weed, roll-over or stay.`);
+      problems.push(`"${part}" needs weed, weed-<reason>, roll-over or stay.`);
     } else if (pairs.has(key) && pairs.get(key) !== choice) {
       problems.push(`${key} has two different decisions.`);
     } else {

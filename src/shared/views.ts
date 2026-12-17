@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 const choiceSchema = z.enum(['roll-over', 'stay', 'weed']);
+const draftChoiceSchema = z.enum(['roll-over', 'stay', 'weed', 'weed:M', 'weed:U', 'weed:S', 'weed:T', 'weed:I', 'weed:E']);
 const letterSchema = z.enum(['M', 'U', 'S', 'T', 'I', 'E']);
 
 export const setupFormSchema = z.object({
@@ -42,6 +43,7 @@ export const cartRowSchema = z.object({
   status: z.string(),
   recommended: choiceSchema,
   choices: z.array(choiceSchema),
+  options: z.array(draftChoiceSchema),
   applied: choiceSchema.nullable(),
   tags: z.array(z.object({ letter: letterSchema, name: z.string(), byAgent: z.boolean() })),
   why: z.string(),
@@ -74,7 +76,7 @@ export const panelViewSchema = z.discriminatedUnion('kind', [
 export const panelResponseSchema = z.object({ dev: z.boolean(), view: panelViewSchema });
 
 export const applyPayloadSchema = z.object({
-  choices: z.array(z.object({ key: z.string().max(40), choice: choiceSchema })).min(1).max(10),
+  choices: z.array(z.object({ key: z.string().max(40), choice: draftChoiceSchema })).min(1).max(10),
 });
 
 export const applyResultSchema = z.discriminatedUnion('kind', [

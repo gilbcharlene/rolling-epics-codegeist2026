@@ -4,7 +4,7 @@ import type { Cart } from './cart';
 import type { FormulaOverrides } from './eligibility';
 import type { NamingPattern } from './period';
 import type { RolloverHistory } from './recommend';
-import type { Day, InProgressDecision, IssueKey, PeriodIndex, PositiveInt, Series, Signal, Ticket } from './types';
+import type { Day, InProgressDecision, IssueKey, PeriodIndex, PositiveInt, Series, Ticket, WeedReason } from './types';
 
 export type AppliedDecision = {
   readonly key: IssueKey;
@@ -58,7 +58,7 @@ export type PlanOp =
   | { readonly kind: 'add-label'; readonly issue: IssueKey; readonly label: string }
   | { readonly kind: 'link-issues'; readonly link: 'duplicate' | 'relates'; readonly from: IssueKey; readonly to: IssueKey }
   | { readonly kind: 'move'; readonly issue: IssueKey; readonly from: PeriodIndex; readonly to: PeriodIndex }
-  | { readonly kind: 'close-ticket'; readonly issue: IssueKey; readonly reason: Signal }
+  | { readonly kind: 'close-ticket'; readonly issue: IssueKey; readonly reason: WeedReason }
   | { readonly kind: 'close-epic'; readonly period: PeriodIndex }
   | { readonly kind: 'record-decision'; readonly period: PeriodIndex; readonly decision: AppliedDecision }
   | { readonly kind: 'mark'; readonly period: PeriodIndex; readonly milestone: Milestone }

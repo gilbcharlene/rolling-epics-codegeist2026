@@ -29,7 +29,20 @@ import ForgeReconciler, {
 } from '@forge/react';
 import { useCallback, useEffect, useState } from 'react';
 import { z } from 'zod';
-import { choiceLabels, decisionSummary, filterCounts, filterLabels, filters, shownRows, type Choice, type Filter } from '../core/cartview';
+import {
+  baseChoice,
+  choiceLabels,
+  decisionSummary,
+  draftLabel,
+  filterCounts,
+  filterLabels,
+  filters,
+  isDraftChoice,
+  shownRows,
+  type Choice,
+  type DraftChoice,
+  type Filter,
+} from '../core/cartview';
 import { applyResultSchema, historyResponseSchema, panelResponseSchema, type HistoryResponse, type PanelView } from '../shared/views';
 import { SeriesHistory } from './history';
 
@@ -66,7 +79,7 @@ type CartProps = { readonly view: Rolling; readonly cart: CartView; readonly rel
 
 const WeedingCart = ({ view, cart, reload }: CartProps) => {
   const [filter, setFilter] = useState<Filter>('all');
-  const [drafts, setDrafts] = useState<ReadonlyMap<string, Choice>>(new Map());
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, DraftChoice>>(new Map());
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [bulk, setBulk] = useState<Choice>('roll-over');
   const [confirming, setConfirming] = useState(false);
@@ -81,12 +94,12 @@ const WeedingCart = ({ view, cart, reload }: CartProps) => {
   const appliedCount = cart.rows.length - open.length;
   const allSelected = selectable.length > 0 && selectable.every((row) => selected.has(row.key));
 
-  const decide = (entries: readonly (readonly [string, Choice])[]) => {
+  const decide = (entries: readonly (readonly [string, DraftChoice])[]) => {
     setDrafts((current) => {
       const next = new Map(current);
       for (const [key, choice] of entries) {
         const row = cart.rows.find((each) => each.key === key);
-        if (row?.applied === null && row.choices.includes(choice)) {
+        if (row?.applied === null && row.options.includes(choice)) {
           next.set(key, choice);
         }
       }
@@ -116,7 +129,7 @@ const WeedingCart = ({ view, cart, reload }: CartProps) => {
       const choice = drafts.get(row.key);
       return choice === undefined ? [] : [{ key: row.key, choice }];
     });
-    const weeded = choices.filter((each) => each.choice === 'weed').length;
+    const weeded = choices.filter((each) => baseChoice(each.choice) === 'weed').length;
     setProgress({ done: 0, total: choices.length });
     let applied = 0;
     let failure: string | null = null;
@@ -143,7 +156,7 @@ const WeedingCart = ({ view, cart, reload }: CartProps) => {
 
   const rows = shown.map((row) => {
     const draft = drafts.get(row.key);
-    const options = row.choices.map((choice) => ({ label: choiceLabels[choice], value: choice }));
+    const options = row.options.map((choice) => ({ label: draftLabel(choice), value: choice }));
     return {
       key: row.key,
       cells: [
@@ -215,7 +228,7 @@ const WeedingCart = ({ view, cart, reload }: CartProps) => {
                 value={options.find((option) => option.value === draft) ?? null}
                 onChange={(option: unknown) => {
                   const value = valueOf(option);
-                  if (isChoice(value)) {
+                  if (isDraftChoice(value)) {
                     decide([[row.key, value]]);
                   }
                 }}
@@ -233,7 +246,7 @@ const WeedingCart = ({ view, cart, reload }: CartProps) => {
   const bulkOptions = (['stay', 'roll-over', 'weed'] as const).map((choice) => ({ label: choiceLabels[choice], value: choice }));
   const summary = decisionSummary(new Map(open.flatMap((row) => {
     const choice = drafts.get(row.key);
-    return choice === undefined ? [] : [[row.key, choice] as const];
+    return choice === undefined ? [] : [[row.key, baseChoice(choice)] as const];
   })));
   const undecided = open.length - decided;
 
