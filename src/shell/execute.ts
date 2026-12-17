@@ -3,6 +3,7 @@ import { doc, mention, paragraph, text } from '../core/adf';
 import { periodRecord, type PeriodRecord, type PlanOp, type RolloverCount, type SeriesRecord } from '../core/record';
 import { assertNever, type IssueKey, type PeriodIndex } from '../core/types';
 import { projectKeyOf } from './mapping';
+import { showPanelOn } from './panel';
 import { JiraRequestError, RateLimitedError, type JiraPort, type StorePort, type StoredSeries } from './ports';
 
 export type ExecuteDeps = {
@@ -77,6 +78,7 @@ const run = async (deps: ExecuteDeps, step: Step, op: PlanOp): Promise<StoredSer
       }
       const epic = adopted ?? (await jira.createEpicFrom(op.from, op.summary));
       await store.indexEpic(epic, series.id);
+      await showPanelOn(jira, epic);
       return save({
         ...record,
         periods: [...record.periods, { period: op.period, epic, chained: false, cart: null, decisions: [], milestones: [] }],

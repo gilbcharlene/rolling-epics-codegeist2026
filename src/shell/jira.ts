@@ -1,4 +1,4 @@
-import api, { route, type Route } from '@forge/api';
+import api, { getAppContext, route, type Route } from '@forge/api';
 import { z } from 'zod';
 import type { AdfDoc } from '../core/adf';
 import type { Child } from '../core/record';
@@ -67,12 +67,20 @@ export const userRequester: Requester = (path, init) => api.asUser().requestJira
 
 const realSleep: Sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const customisedFlag = 'issue.content.panel.customised.flag';
+
+const forgePanelKey = (): string => {
+  const context = getAppContext();
+  return `ari:cloud:ecosystem::extension/${context.appAri.appId}/${context.environmentAri.environmentId}/static/rolling-panel`;
+};
+
 export class ForgeJira implements JiraPort, SeedPort {
   private fieldIds: Promise<FieldIds> | null = null;
 
   constructor(
     private readonly request: Requester = forgeRequester,
     private readonly sleep: Sleep = realSleep,
+    private readonly panelKey: () => string = forgePanelKey,
   ) {}
 
   private async call(operation: string, path: Route, method: Method, body?: unknown): Promise<unknown> {
@@ -226,6 +234,32 @@ export class ForgeJira implements JiraPort, SeedPort {
   async epicInfo(issue: IssueKey): Promise<EpicInfo> {
     const { fields } = epicInfoSchema.parse(await this.call('read epic', route`/rest/api/3/issue/${issue}?fields=summary,reporter`, 'GET'));
     return { summary: fields.summary, reporter: fields.reporter?.accountId ?? null };
+  }
+
+  async showPanel(issue: IssueKey): Promise<'added' | 'already-set'> {
+    const key = this.panelKey();
+    if (await this.hasProperty(issue, key)) {
+      return 'already-set';
+    }
+    if (!(await this.hasProperty(issue, customisedFlag))) {
+      await this.call('show panel', route`/rest/api/3/issue/${issue}/properties/${customisedFlag}`, 'PUT', { createdOn: new Date().toISOString() });
+    }
+    await this.call('show panel', route`/rest/api/3/issue/${issue}/properties/${encodeURIComponent(key)}`, 'PUT', [
+      { added: Date.now(), id: Math.random().toString(16).slice(2, 10), collapsed: false },
+    ]);
+    return 'added';
+  }
+
+  private async hasProperty(issue: IssueKey, key: string): Promise<boolean> {
+    try {
+      await this.call('panel state', route`/rest/api/3/issue/${issue}/properties/${encodeURIComponent(key)}`, 'GET');
+      return true;
+    } catch (error) {
+      if (error instanceof JiraRequestError && error.status === 404) {
+        return false;
+      }
+      throw error;
+    }
   }
 
   async rename(issue: IssueKey, summary: string): Promise<void> {

@@ -52,6 +52,7 @@ describe('runRollover', () => {
     expect(jira.issuesByKey.get(next)?.summary).toBe('Tech Debt — Q1 2027');
     expect(jira.links).toEqual([{ kind: 'relates', from: epicKey, to: next }]);
     expect(await store.seriesForEpic(next)).toBe(seriesId);
+    expect([...jira.panels]).toEqual([next]);
     const series = await loaded(store);
     const [reviewed, upcoming] = series.record.periods;
     expect(upcoming?.epic).toBe(next);

@@ -203,6 +203,18 @@ export class FakeJira implements JiraPort, SeedPort {
     return Promise.resolve('reopened');
   }
 
+  readonly panels = new Set<IssueKey>();
+
+  showPanel(issue: IssueKey): Promise<'added' | 'already-set'> {
+    this.guard('showPanel');
+    this.issue(issue);
+    if (this.panels.has(issue)) {
+      return Promise.resolve('already-set');
+    }
+    this.panels.add(issue);
+    return Promise.resolve('added');
+  }
+
   removeLabel(issue: IssueKey, label: string): Promise<void> {
     this.guard('removeLabel');
     const found = this.issue(issue);

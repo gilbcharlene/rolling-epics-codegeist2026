@@ -7,6 +7,7 @@ import type { IssueKey } from '../core/types';
 import type { ApplyResultView, MakeRollingResult, PanelView, SetupInfo } from '../shared/views';
 import { executePlan } from './execute';
 import { JiraRequestError, RateLimitedError, type JiraPort, type StorePort, type StoredSeries } from './ports';
+import { showPanelOn } from './panel';
 import { todayIn } from './rollover';
 
 export type UiDeps = {
@@ -89,6 +90,7 @@ export const makeRolling = async (deps: UiDeps, input: MakeRollingInput): Promis
     };
     await deps.store.save({ id: input.epic, timeZone: deps.timeZone, siteUrl: input.siteUrl, record: startSeries(config, input.epic), failure: null });
     await deps.store.indexEpic(input.epic, input.epic);
+    await showPanelOn(deps.jira, input.epic);
     const end = periodRange(setup.series.cadence, setup.series.first).end;
     return { kind: 'rolling', name: setup.preview.current, firstCart: formatDay(end), ahead: [...setup.preview.ahead] };
   } catch (error) {

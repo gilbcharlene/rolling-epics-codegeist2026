@@ -43,6 +43,7 @@ describe('making an epic rolling', () => {
     const result = await makeRolling(today, { epic: epicKey, form: defaultSetupForm(dayOf(2026, 12, 15)), closeStatus: 'Done', approver, siteUrl });
     expect(result).toEqual({ kind: 'rolling', name: 'Tech Debt — Q4 2026', firstCart: 'Jan 1, 2027', ahead: [] });
     expect(jira.renamed).toEqual([{ issue: epicKey, summary: 'Tech Debt — Q4 2026' }]);
+    expect([...jira.panels]).toEqual([epicKey]);
     const saved = await store.load(epicKey);
     expect(saved?.record.config).toMatchObject({ baseName: 'Tech Debt', pattern: defaultNamingPattern, closeStatus: 'Done', reporter: 'reporter-1' });
     expect(await setupInfo(today, epicKey)).toEqual({ kind: 'rolling', name: 'Tech Debt — Q4 2026' });

@@ -59,6 +59,7 @@ export interface JiraPort {
   statuses(keys: readonly IssueKey[]): Promise<ReadonlyMap<IssueKey, string>>;
   reopen(issue: IssueKey): Promise<'reopened' | 'not-done' | 'no-transition'>;
   removeLabel(issue: IssueKey, label: string): Promise<void>;
+  showPanel(issue: IssueKey): Promise<'added' | 'already-set'>;
 }
 
 export type FailureNotice = { readonly code: string; readonly on: string };
