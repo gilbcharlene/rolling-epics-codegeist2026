@@ -149,6 +149,7 @@ const configSchema: z.ZodType<RollingConfig> = z.object({
   pattern: namingPatternSchema,
   reviewDays: positiveIntSchema,
   closeStatus: z.string().nullable().default(null),
+  ahead: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).default(0),
   reporter: z.string(),
   overrides: overridesSchema,
 });

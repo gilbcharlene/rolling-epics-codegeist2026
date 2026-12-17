@@ -5,6 +5,7 @@ import ForgeReconciler, {
   DatePicker,
   DynamicTable,
   ErrorMessage,
+  HelperMessage,
   Inline,
   Label,
   RadioGroup,
@@ -19,6 +20,7 @@ import { useEffect, useState } from 'react';
 import { eligibilityRows } from '../core/eligibility';
 import { dayOfIso } from '../core/period';
 import {
+  aheadOptions,
   defaultSetupForm,
   problemText,
   readSetup,
@@ -103,6 +105,7 @@ const SetupFormView = ({ info, today }: { readonly info: Ready; readonly today: 
       <Stack space="space.200">
         <SectionMessage appearance="success" title="This epic is now rolling.">
           <Text>{`It's now ${result.name}.${result.firstCart === null ? '' : ` Its first Weeding Cart is ready on ${result.firstCart}.`}`}</Text>
+          {result.ahead.length > 0 ? <Text>{`Creating ${result.ahead.join(', ')} in the next minute.`}</Text> : null}
         </SectionMessage>
         <Inline alignInline="end">
           <Button appearance="primary" onClick={closeModal}>
@@ -160,7 +163,12 @@ const SetupFormView = ({ info, today }: { readonly info: Ready; readonly today: 
               <Text size="small" color="color.text.subtle">This epic becomes</Text>
               <Text weight="semibold">{setup.preview.current}</Text>
             </Stack>
-            {setup.preview.next === null ? (
+            {setup.preview.ahead.length > 0 ? (
+              <Stack space="space.025">
+                <Text size="small" color="color.text.subtle">Created now, for planning ahead</Text>
+                {setup.preview.ahead.map((name) => <Text key={name} weight="semibold">{name}</Text>)}
+              </Stack>
+            ) : setup.preview.next === null ? (
               <Text>No next epic: the series ends with this one.</Text>
             ) : (
               <Stack space="space.025">
@@ -222,6 +230,21 @@ const SetupFormView = ({ info, today }: { readonly info: Ready; readonly today: 
               </Stack>
             ) : null}
           </Inline>
+          <Stack space="space.050">
+            <Label labelFor="ahead">Create epics ahead</Label>
+            <Select
+              inputId="ahead"
+              options={aheadOptions}
+              value={aheadOptions.find((option) => option.value === form.ahead)}
+              onChange={(option: unknown) => {
+                const value = valueOf(option);
+                if (typeof value === 'string') {
+                  update({ ahead: value });
+                }
+              }}
+            />
+            <HelperMessage>For planning ahead. Weeding still happens every period.</HelperMessage>
+          </Stack>
           <Stack space="space.050">
             <Label labelFor="pattern">New epic name</Label>
             <Textfield id="pattern" value={form.pattern} onChange={(event) => { update({ pattern: inputText(event) }); }} />

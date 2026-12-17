@@ -47,6 +47,7 @@ export const seriesRecord = (ends: EndRule = { kind: 'never' }, periods: readonl
     pattern: defaultNamingPattern,
     reviewDays: 14 as PositiveInt,
     closeStatus: null,
+    ahead: 0,
     reporter,
     overrides: {},
   },

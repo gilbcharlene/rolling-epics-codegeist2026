@@ -18,9 +18,11 @@ import {
   type Day,
   type EndRule,
   type NonEmpty,
+  type PeriodIndex,
   type PositiveInt,
   type Series,
 } from './types';
+import { planAheadChoices, type PlanAhead } from './record';
 
 export type Repeats = 'monthly' | 'quarterly' | 'half-yearly' | 'yearly' | 'custom';
 export type EndsChoice = 'never' | 'after' | 'on';
@@ -35,6 +37,7 @@ export type SetupForm = {
   readonly endDate: string;
   readonly reviewDays: string;
   readonly pattern: string;
+  readonly ahead: string;
 };
 
 export type SetupProblem = 'every' | 'start' | 'after-periods' | 'end-date' | 'review-days' | 'pattern';
@@ -43,12 +46,14 @@ export type SetupPreview = {
   readonly current: string;
   readonly next: string | null;
   readonly nextOpens: string | null;
+  readonly ahead: readonly string[];
 };
 
 export type ValidSetup = {
   readonly series: Series;
   readonly reviewDays: PositiveInt;
   readonly pattern: NamingPattern;
+  readonly ahead: PlanAhead;
   readonly preview: SetupPreview;
 };
 
@@ -91,6 +96,7 @@ export const defaultSetupForm = (today: Day): SetupForm => ({
   endDate: '',
   reviewDays: '14',
   pattern: defaultNamingPattern,
+  ahead: '0',
 });
 
 const wholeNumber = (value: string): PositiveInt | null =>
@@ -129,12 +135,34 @@ const endRuleOf = (form: SetupForm, today: Day): EndRule | 'after-periods' | 'en
   }
 };
 
-export const previewOf = (series: Series, pattern: NamingPattern, baseName: string): SetupPreview => {
+export const aheadOptions: readonly { readonly value: string; readonly label: string }[] = planAheadChoices.map((count) => ({
+  value: String(count),
+  label: count === 0 ? 'None' : count === 1 ? '1 period' : `${String(count)} periods`,
+}));
+
+const aheadOf = (value: string): PlanAhead => planAheadChoices.find((count) => String(count) === value) ?? 0;
+
+const periodsAfter = (series: Series, from: PeriodIndex, count: number): readonly PeriodIndex[] => {
+  const periods: PeriodIndex[] = [];
+  let current = from;
+  for (let step = 0; step < count; step += 1) {
+    const next = nextPeriod(series, current);
+    if (next === null) {
+      break;
+    }
+    periods.push(next);
+    current = next;
+  }
+  return periods;
+};
+
+export const previewOf = (series: Series, pattern: NamingPattern, baseName: string, ahead: PlanAhead): SetupPreview => {
   const next = nextPeriod(series, series.first);
   return {
     current: epicName(pattern, baseName, periodLabel(series.cadence, series.first)),
     next: next === null ? null : epicName(pattern, baseName, periodLabel(series.cadence, next)),
     nextOpens: next === null ? null : formatDay(periodStart(series.cadence, next)),
+    ahead: periodsAfter(series, series.first, ahead).map((period) => epicName(pattern, baseName, periodLabel(series.cadence, period))),
   };
 };
 
@@ -154,5 +182,6 @@ export const readSetup = (form: SetupForm, baseName: string, today: Day): SetupR
     return { kind: 'invalid', problems: [first, ...rest] };
   }
   const series: Series = { cadence, first: periodIndexOf(cadence, today), ends };
-  return { kind: 'valid', series, reviewDays, pattern, preview: previewOf(series, pattern, baseName) };
+  const ahead = aheadOf(form.ahead);
+  return { kind: 'valid', series, reviewDays, pattern, ahead, preview: previewOf(series, pattern, baseName, ahead) };
 };

@@ -1,6 +1,6 @@
 import { doc, mention, paragraph, text } from './adf';
 import { buildCart, type Cart, type CartInput } from './cart';
-import { epicName, formatDay, nextPeriod, periodLabel, periodRange } from './period';
+import { epicName, formatDay, nextPeriod, periodIndexOf, periodLabel, periodRange } from './period';
 import {
   decisionFor,
   hasMilestone,
@@ -158,6 +158,29 @@ const planPeriod = (snapshot: RolloverSnapshot, period: PeriodRecord): readonly 
   return [];
 };
 
+const aheadOps = (snapshot: RolloverSnapshot): readonly PlanOp[] => {
+  const { config } = snapshot.record;
+  if (config.ahead === 0) {
+    return [];
+  }
+  const periods = snapshot.record.periods.toSorted((left, right) => left.period - right.period);
+  const unlinked = periods.find((period) => {
+    const next = nextPeriod(config.series, period.period);
+    return !period.chained && next !== null && periodRecord(snapshot.record, next) !== undefined;
+  });
+  if (unlinked !== undefined) {
+    const later = nextPeriod(config.series, unlinked.period);
+    return later === null ? [] : [{ kind: 'link-epics', earlier: unlinked.period, later }];
+  }
+  const last = periods.at(-1);
+  const next = last === undefined ? null : nextPeriod(config.series, last.period);
+  if (last === undefined || next === null || last.period >= periodIndexOf(config.series.cadence, snapshot.today) + config.ahead) {
+    return [];
+  }
+  const summary = epicName(config.pattern, config.baseName, periodLabel(config.series.cadence, next));
+  return [{ kind: 'create-epic', period: next, from: last.epic, summary }];
+};
+
 export const planStep = (snapshot: RolloverSnapshot): readonly PlanOp[] => {
   const open = snapshot.record.periods
     .filter((period) => !hasMilestone(period, 'closed'))
@@ -168,7 +191,7 @@ export const planStep = (snapshot: RolloverSnapshot): readonly PlanOp[] => {
       return ops;
     }
   }
-  return [];
+  return aheadOps(snapshot);
 };
 
 export const planRollover = (snapshot: RolloverSnapshot): readonly PlanOp[] => {

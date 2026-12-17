@@ -26,12 +26,16 @@ export type PeriodRecord = {
 
 export type RolloverCount = RolloverHistory & { readonly key: IssueKey };
 
+export const planAheadChoices = [0, 1, 2, 3, 4] as const;
+export type PlanAhead = (typeof planAheadChoices)[number];
+
 export type RollingConfig = {
   readonly series: Series;
   readonly baseName: string;
   readonly pattern: NamingPattern;
   readonly reviewDays: PositiveInt;
   readonly closeStatus: string | null;
+  readonly ahead: PlanAhead;
   readonly reporter: string;
   readonly overrides: FormulaOverrides;
 };

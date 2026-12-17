@@ -28,6 +28,10 @@ export const periodName = (record: SeriesRecord, period: PeriodRecord): string =
 export const latestPeriod = (record: SeriesRecord): PeriodRecord | undefined =>
   record.periods.toSorted((left, right) => right.period - left.period).at(0);
 
+export const currentPeriod = (record: SeriesRecord): PeriodRecord | undefined =>
+  record.periods.filter((period) => periodState(period) === 'current').toSorted((left, right) => left.period - right.period).at(0) ??
+  latestPeriod(record);
+
 export const hasEnded = (record: SeriesRecord): boolean => {
   const latest = latestPeriod(record);
   return latest === undefined || (hasMilestone(latest, 'closed') && nextPeriod(record.config.series, latest.period) === null);
@@ -40,11 +44,11 @@ export const reviewStatus = (record: SeriesRecord, today: Day): ReviewStatus => 
     const window = reviewWindow(cadence, inReview, record.config.reviewDays, today);
     return { kind: 'open', daysLeft: window.daysLeft, closesOn: window.closesOn };
   }
-  const latest = latestPeriod(record);
-  if (latest === undefined || hasEnded(record) || periodState(latest) === 'closed') {
+  const current = currentPeriod(record);
+  if (current === undefined || hasEnded(record) || periodState(current) === 'closed') {
     return { kind: 'ended' };
   }
-  return { kind: 'opens', on: formatDay(periodRange(cadence, latest.period).end) };
+  return { kind: 'opens', on: formatDay(periodRange(cadence, current.period).end) };
 };
 
 export const reviewText = (status: ReviewStatus): string => {

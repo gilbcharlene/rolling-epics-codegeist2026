@@ -77,6 +77,7 @@ export const devMakeRolling = async (context: DevContext) => {
     pattern: defaultNamingPattern,
     reviewDays: 14 as PositiveInt,
     closeStatus: null,
+    ahead: 0,
     reporter: fields.reporter?.accountId ?? '',
     overrides: {},
   };

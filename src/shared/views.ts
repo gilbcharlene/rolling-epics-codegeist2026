@@ -13,6 +13,7 @@ export const setupFormSchema = z.object({
   endDate: z.string().max(10),
   reviewDays: z.string().max(10),
   pattern: z.string().max(200),
+  ahead: z.enum(['0', '1', '2', '3', '4']).default('0'),
 });
 
 export const setupInfoSchema = z.discriminatedUnion('kind', [
@@ -28,7 +29,7 @@ export const setupInfoSchema = z.discriminatedUnion('kind', [
 export const makeRollingPayloadSchema = z.object({ form: setupFormSchema, closeStatus: z.string().max(200).nullable() });
 
 export const makeRollingResultSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('rolling'), name: z.string(), firstCart: z.string().nullable() }),
+  z.object({ kind: z.literal('rolling'), name: z.string(), firstCart: z.string().nullable(), ahead: z.array(z.string()) }),
   z.object({ kind: z.literal('already-rolling') }),
   z.object({ kind: z.literal('invalid'), problems: z.array(z.string()) }),
   z.object({ kind: z.literal('failed'), message: z.string() }),

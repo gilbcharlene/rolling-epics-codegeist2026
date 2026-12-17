@@ -1,3 +1,4 @@
+import { Queue } from '@forge/events';
 import { z } from 'zod';
 import { toIssueKey, type IssueKey } from '../core/types';
 import { applyPayloadSchema, makeRollingPayloadSchema } from '../shared/views';
@@ -32,15 +33,22 @@ const depsFor = (context: UiContext): UiDeps => ({
 
 export const getSetup = (context: UiContext) => setupInfo(depsFor(context), epicOf(context));
 
-export const submitSetup = (context: UiContext, payload: unknown) => {
+const rolloverQueue = new Queue({ key: 'rollover' });
+
+export const submitSetup = async (context: UiContext, payload: unknown) => {
   const { form, closeStatus } = makeRollingPayloadSchema.parse(payload);
-  return makeRolling(depsFor(context), {
-    epic: epicOf(context),
+  const epic = epicOf(context);
+  const result = await makeRolling(depsFor(context), {
+    epic,
     form,
     closeStatus,
     approver: context.accountId,
     siteUrl: context.siteUrl ?? '',
   });
+  if (result.kind === 'rolling' && result.ahead.length > 0) {
+    await rolloverQueue.push({ body: { seriesId: epic } });
+  }
+  return result;
 };
 
 export const getPanel = async (context: UiContext) => ({

@@ -83,13 +83,14 @@ export const makeRolling = async (deps: UiDeps, input: MakeRollingInput): Promis
       pattern: setup.pattern,
       reviewDays: setup.reviewDays,
       closeStatus: input.closeStatus,
+      ahead: setup.ahead,
       reporter: info.reporter ?? input.approver,
       overrides: {},
     };
     await deps.store.save({ id: input.epic, timeZone: deps.timeZone, siteUrl: input.siteUrl, record: startSeries(config, input.epic), failure: null });
     await deps.store.indexEpic(input.epic, input.epic);
     const end = periodRange(setup.series.cadence, setup.series.first).end;
-    return { kind: 'rolling', name: setup.preview.current, firstCart: formatDay(end) };
+    return { kind: 'rolling', name: setup.preview.current, firstCart: formatDay(end), ahead: [...setup.preview.ahead] };
   } catch (error) {
     return { kind: 'failed', message: messageOf(error) };
   }

@@ -1,5 +1,5 @@
 import { mustieNames, type IssueKey, type PeriodIndex } from '../core/types';
-import { endsText, hasEnded, latestPeriod, periodName, periodState, restorePlan, reviewStatus, reviewText, type StoredReport } from '../core/history';
+import { currentPeriod, endsText, hasEnded, latestPeriod, periodName, periodState, restorePlan, reviewStatus, reviewText, type StoredReport } from '../core/history';
 import { formatDay, periodLabel, periodRange } from '../core/period';
 import type { PeriodRecord } from '../core/record';
 import type { HistoryPeriodView, ProjectSeriesView, ReportView, RestoreResultView, SeriesDetailView, SeriesRowView } from '../shared/views';
@@ -73,7 +73,7 @@ export const seriesInProject = (series: StoredSeries, project: string): boolean 
 
 const rowOf = (series: StoredSeries, now: number): SeriesRowView | null => {
   const { record } = series;
-  const latest = latestPeriod(record);
+  const latest = currentPeriod(record);
   if (latest === undefined) {
     return null;
   }
