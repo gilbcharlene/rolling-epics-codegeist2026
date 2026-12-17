@@ -1,4 +1,5 @@
 import Resolver from '@forge/resolver';
+import { devEvalRun, devRunEvals } from './evals';
 import { contextSchema, devMakeRolling, devRollOverNow, devStatus } from './dev';
 import { devSeed, getHistory, getProjectSeries, getSeriesDetail, historyContextSchema, restore } from './history';
 import { applyCart, getPanel, getSetup, submitSetup, uiContextSchema } from './ui';
@@ -13,6 +14,8 @@ resolver.define('getHistory', ({ context }) => getHistory(historyContextSchema.p
 resolver.define('getProjectSeries', ({ context }) => getProjectSeries(historyContextSchema.parse(context)));
 resolver.define('getSeriesDetail', ({ context, payload }) => getSeriesDetail(historyContextSchema.parse(context), payload));
 resolver.define('devSeed', ({ context }) => devSeed(historyContextSchema.parse(context)));
+resolver.define('devEvalRun', ({ context }) => devEvalRun(historyContextSchema.parse(context)));
+resolver.define('devRunEvals', ({ context }) => devRunEvals(historyContextSchema.parse(context)));
 resolver.define('restore', ({ context, payload }) => restore(historyContextSchema.parse(context), payload));
 resolver.define('devStatus', ({ context }) => devStatus(contextSchema.parse(context)));
 resolver.define('devMakeRolling', ({ context }) => devMakeRolling(contextSchema.parse(context)));

@@ -160,3 +160,28 @@ export type ProjectSeriesView = z.infer<typeof projectSeriesSchema>;
 export type HistoryResponse = z.infer<typeof historyResponseSchema>;
 export type SeedResultView = z.infer<typeof seedResultSchema>;
 export type RestoreResultView = z.infer<typeof restoreResultSchema>;
+
+export const evalCaseResultSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  checks: z.array(z.string()),
+  passed: z.boolean(),
+  failures: z.array(z.string()),
+  tickets: z.array(z.object({ key: z.string(), signals: z.array(z.object({ letter: z.string(), evidence: z.string(), relatedKey: z.string().nullable() })) })),
+});
+
+export const evalRunSchema = z.object({
+  id: z.string(),
+  status: z.enum(['running', 'done']),
+  startedAt: z.number(),
+  model: z.string(),
+  promptVersion: z.string(),
+  total: z.number(),
+  results: z.array(evalCaseResultSchema),
+});
+
+export const evalRunResponseSchema = z.object({ dev: z.boolean(), run: evalRunSchema.nullable(), started: z.boolean().optional() });
+
+export type EvalCaseResultView = z.infer<typeof evalCaseResultSchema>;
+export type EvalRunView = z.infer<typeof evalRunSchema>;
+export type EvalRunResponse = z.infer<typeof evalRunResponseSchema>;

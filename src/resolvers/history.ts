@@ -20,9 +20,9 @@ export const historyContextSchema = z.object({
   }),
 });
 
-type HistoryContext = z.infer<typeof historyContextSchema>;
+export type HistoryContext = z.infer<typeof historyContextSchema>;
 
-const isDev = (context: HistoryContext): boolean => context.environmentType?.toUpperCase() === 'DEVELOPMENT';
+export const isDev = (context: HistoryContext): boolean => context.environmentType?.toUpperCase() === 'DEVELOPMENT';
 
 export const devSeed = async (context: HistoryContext): Promise<SeedResult> => {
   const project = projectOf(context);

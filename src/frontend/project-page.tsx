@@ -3,6 +3,7 @@ import ForgeReconciler, {
   Box,
   Button,
   ButtonGroup,
+  CodeBlock,
   DynamicTable,
   EmptyState,
   Heading,
@@ -19,7 +20,7 @@ import ForgeReconciler, {
   User,
 } from '@forge/react';
 import { useCallback, useEffect, useState } from 'react';
-import { historyResponseSchema, projectSeriesSchema, seedResultSchema, type SeedResultView, type HistoryResponse, type ProjectSeriesView, type SeriesRowView } from '../shared/views';
+import { evalRunResponseSchema, historyResponseSchema, projectSeriesSchema, seedResultSchema, type EvalRunView, type SeedResultView, type HistoryResponse, type ProjectSeriesView, type SeriesRowView } from '../shared/views';
 import { SeriesHistory } from './history';
 import { inputText } from './input';
 
@@ -157,6 +158,98 @@ const DevSeed = ({ siteUrl }: { readonly siteUrl: string }) => {
   );
 };
 
+const evalHead = {
+  cells: [
+    { key: 'case', content: 'Case', width: 30 },
+    { key: 'checks', content: 'Checks', width: 14 },
+    { key: 'result', content: 'Result', width: 10 },
+    { key: 'details', content: 'Details', width: 46 },
+  ],
+};
+
+const foundReasons = (result: EvalRunView['results'][number]): string => {
+  const found = result.tickets.flatMap((ticket) => ticket.signals.map((signal) => `${ticket.key} ${signal.letter}${signal.relatedKey === null ? '' : ` (${signal.relatedKey})`}`));
+  return found.length === 0 ? 'No reasons' : found.join(', ');
+};
+
+const DevEvals = () => {
+  const [run, setRun] = useState<EvalRunView | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const [showJson, setShowJson] = useState(false);
+
+  const load = useCallback(async (key: 'devEvalRun' | 'devRunEvals') => {
+    try {
+      setRun(evalRunResponseSchema.parse(await invoke(key)).run);
+      setError(false);
+    } catch {
+      setError(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load('devEvalRun');
+  }, [load]);
+
+  const running = run?.status === 'running';
+
+  useEffect(() => {
+    if (!running) {
+      return undefined;
+    }
+    const timer = setInterval(() => { void load('devEvalRun'); }, 4000);
+    return () => { clearInterval(timer); };
+  }, [running, load]);
+
+  const start = async () => {
+    setBusy(true);
+    await load('devRunEvals');
+    setBusy(false);
+  };
+
+  const passed = run?.results.filter((result) => result.passed).length ?? 0;
+  const rows = (run?.results ?? []).map((result) => ({
+    key: result.id,
+    cells: [
+      { key: 'case', content: result.title },
+      { key: 'checks', content: result.checks.join(', ') },
+      { key: 'result', content: <Lozenge appearance={result.passed ? 'success' : 'removed'}>{result.passed ? 'Pass' : 'Fail'}</Lozenge> },
+      { key: 'details', content: <Text size="small">{result.passed ? foundReasons(result) : result.failures.join('. ')}</Text> },
+    ],
+  }));
+
+  return (
+    <Stack space="space.100">
+      <Inline space="space.100" alignBlock="center">
+        <Lozenge appearance="new">Dev</Lozenge>
+        <Button spacing="compact" isDisabled={busy || running} onClick={() => { void start(); }}>
+          {running ? `Running ${String(run.results.length)} of ${String(run.total)}…` : 'Run evals'}
+        </Button>
+        {run === null ? null : (
+          <Text size="small" color="color.text.subtle">
+            {`${String(passed)} of ${String(run.results.length)} passed · ${run.model} · ${run.promptVersion} · ${new Date(run.startedAt).toLocaleString()}`}
+          </Text>
+        )}
+        {run !== null && run.results.length > 0 ? (
+          <Button spacing="compact" appearance="subtle" onClick={() => { setShowJson(!showJson); }}>
+            {showJson ? 'Hide JSON' : 'Show JSON'}
+          </Button>
+        ) : null}
+      </Inline>
+      {error ? <Text color="color.text.danger">Couldn't load the eval run. Try again.</Text> : null}
+      {rows.length > 0 ? <DynamicTable head={evalHead} rows={rows} /> : null}
+      {showJson && run !== null ? <CodeBlock language="json" text={JSON.stringify(run, null, 2)} /> : null}
+    </Stack>
+  );
+};
+
+const DevTools = ({ siteUrl }: { readonly siteUrl: string }) => (
+  <Stack space="space.200">
+    <DevSeed siteUrl={siteUrl} />
+    <DevEvals />
+  </Stack>
+);
+
 const App = () => {
   const [view, setView] = useState<ProjectSeriesView | null>(null);
   const [error, setError] = useState(false);
@@ -188,7 +281,7 @@ const App = () => {
     return (
       <Stack space="space.200">
         <EmptyState header="No rolling epics" description="Open an epic and use Make rolling in its ••• menu." />
-        {view.dev ? <DevSeed siteUrl={view.siteUrl} /> : null}
+        {view.dev ? <DevTools siteUrl={view.siteUrl} /> : null}
       </Stack>
     );
   }
@@ -247,7 +340,7 @@ const App = () => {
         </Box>
         {selected === null ? null : <Detail seriesId={selected} onClose={() => { setSelected(null); }} />}
       </Inline>
-      {view.dev ? <DevSeed siteUrl={view.siteUrl} /> : null}
+      {view.dev ? <DevTools siteUrl={view.siteUrl} /> : null}
     </Stack>
   );
 };
