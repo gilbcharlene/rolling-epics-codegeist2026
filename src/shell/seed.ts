@@ -1,6 +1,6 @@
 import { doc, paragraph, text, type AdfDoc } from '../core/adf';
 import { seedAge, seedEpicDescription, seedEpicSummary, seedTickets, type SeedType } from '../core/seed';
-import type { Day, IssueKey } from '../core/types';
+import type { Day, IssueKey, Ticket } from '../core/types';
 import type { IssueTypeRef, JiraPort, SeedPort, StorePort } from './ports';
 
 export type SeedResult =
@@ -14,12 +14,63 @@ const typeFor = (types: readonly IssueTypeRef[], wanted: SeedType | 'Epic'): Iss
   types.find((each) => !each.subtask && each.name === wanted) ??
   (wanted === 'Epic' ? undefined : types.find((each) => !each.subtask && each.name === 'Task'));
 
-export const seedBacklog = async (
-  jira: SeedPort & Pick<JiraPort, 'link' | 'close'>,
+type SeedJira = SeedPort & Pick<JiraPort, 'link' | 'close' | 'findEpic' | 'children'>;
+
+type Current = { readonly bucket: Ticket['bucket']; readonly duplicates: readonly IssueKey[] };
+
+const finish = async (
+  jira: SeedJira,
   store: StorePort,
-  project: string,
+  keyOf: ReadonlyMap<string, IssueKey>,
+  current: ReadonlyMap<IssueKey, Current>,
   today: Day,
-): Promise<SeedResult> => {
+): Promise<void> => {
+  await store.saveDemoAges(
+    new Map(seedTickets.flatMap((seed) => {
+      const key = keyOf.get(seed.ref);
+      return key === undefined ? [] : [[key, seedAge(seed, today)] as const];
+    })),
+  );
+  await Promise.all(
+    seedTickets.flatMap((seed) => {
+      const key = keyOf.get(seed.ref);
+      const target = seed.duplicates === null ? undefined : keyOf.get(seed.duplicates);
+      const linked = key !== undefined && target !== undefined && (current.get(key)?.duplicates ?? []).includes(target);
+      return key === undefined || target === undefined || linked ? [] : [jira.link('duplicate', key, target)];
+    }),
+  );
+  await Promise.all(
+    seedTickets.flatMap((seed): readonly Promise<unknown>[] => {
+      const key = keyOf.get(seed.ref);
+      const bucket = key === undefined ? undefined : (current.get(key)?.bucket ?? 'not-started');
+      if (key === undefined || bucket === seed.status) {
+        return [];
+      }
+      if (seed.status === 'done') {
+        return [jira.close(key, { kind: 'status', name: 'Done' })];
+      }
+      return seed.status === 'in-progress' && bucket === 'not-started' ? [jira.start(key)] : [];
+    }),
+  );
+};
+
+const unfinishedSeed = async (jira: SeedJira, store: StorePort, project: string): Promise<{ readonly epic: IssueKey; readonly keyOf: ReadonlyMap<string, IssueKey>; readonly current: ReadonlyMap<IssueKey, Current> } | null> => {
+  const epic = await jira.findEpic(project, seedEpicSummary);
+  if (epic === null || (await store.seriesForEpic(epic)) !== null) {
+    return null;
+  }
+  const children = await jira.children([epic], 'UTC');
+  const keyOf = new Map(seedTickets.flatMap((seed) => {
+    const child = children.find((each) => each.summary === seed.summary);
+    return child === undefined ? [] : [[seed.ref, child.key] as const];
+  }));
+  if (keyOf.size !== seedTickets.length) {
+    return null;
+  }
+  return { epic, keyOf, current: new Map(children.map((child) => [child.key, { bucket: child.bucket, duplicates: child.duplicates }] as const)) };
+};
+
+export const seedBacklog = async (jira: SeedJira, store: StorePort, project: string, today: Day): Promise<SeedResult> => {
   const types = await jira.issueTypes(project);
   const epicType = typeFor(types, 'Epic');
   if (epicType === undefined) {
@@ -28,6 +79,11 @@ export const seedBacklog = async (
   const missing = seedTickets.filter((seed) => typeFor(types, seed.type) === undefined);
   if (missing.length > 0) {
     return { kind: 'failed', message: `${project} has no Task work type.` };
+  }
+  const resumed = await unfinishedSeed(jira, store, project);
+  if (resumed !== null) {
+    await finish(jira, store, resumed.keyOf, resumed.current, today);
+    return { kind: 'seeded', epic: resumed.epic, count: resumed.keyOf.size };
   }
   const [epic] = await jira.createIssues([
     { project, typeId: epicType.id, summary: seedEpicSummary, description: adfOf(seedEpicDescription), priority: null, parent: null },
@@ -45,30 +101,10 @@ export const seedBacklog = async (
       parent: epic,
     })),
   );
-  const keyOf = new Map(seedTickets.map((seed, index) => [seed.ref, keys[index]] as const));
-  for (const seed of seedTickets) {
-    const key = keyOf.get(seed.ref);
-    const target = seed.duplicates === null ? undefined : keyOf.get(seed.duplicates);
-    if (key !== undefined && target !== undefined) {
-      await jira.link('duplicate', key, target);
-    }
-  }
-  for (const seed of seedTickets) {
-    const key = keyOf.get(seed.ref);
-    if (key === undefined) {
-      continue;
-    }
-    if (seed.status === 'done') {
-      await jira.close(key, { kind: 'status', name: 'Done' });
-    } else if (seed.status === 'in-progress') {
-      await jira.start(key);
-    }
-  }
-  await store.saveDemoAges(
-    new Map(seedTickets.flatMap((seed) => {
-      const key = keyOf.get(seed.ref);
-      return key === undefined ? [] : [[key, seedAge(seed, today)] as const];
-    })),
-  );
+  const keyOf = new Map(seedTickets.flatMap((seed, index) => {
+    const key = keys[index];
+    return key === undefined ? [] : [[seed.ref, key] as const];
+  }));
+  await finish(jira, store, keyOf, new Map(), today);
   return { kind: 'seeded', epic, count: keys.length };
 };

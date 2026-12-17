@@ -42,6 +42,23 @@ describe('the demo seed', () => {
     expect(jira.links.filter((link) => link.kind === 'duplicate')).toHaveLength(2);
   });
 
+  it('finishes an earlier seed that stopped part way instead of creating it again', async () => {
+    const jira = new FakeJira();
+    const kv = memoryKeyValue();
+    const first = await seedBacklog(jira, new KvsStore(kv), 'TD', dayOf(2026, 12, 15));
+    if (first.kind !== 'seeded') {
+      throw new Error(first.message);
+    }
+    kv.data.delete('demo-ages');
+    const created = jira.created.length;
+    const links = jira.links.length;
+    const again = await seedBacklog(jira, new KvsStore(kv), 'TD', dayOf(2026, 12, 15));
+    expect(again).toEqual(first);
+    expect(jira.created.length).toBe(created);
+    expect(jira.links.length).toBe(links);
+    expect((await new KvsStore(kv).demoAges()).size).toBe(seedTickets.length);
+  });
+
   it('builds a cart of every open ticket, with rule reasons only when the demo ages apply', async () => {
     const aged = await cartOf(true);
     expect(aged.cart?.items).toHaveLength(16);
