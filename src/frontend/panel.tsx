@@ -38,11 +38,13 @@ import {
   filterLabels,
   filters,
   isDraftChoice,
+  reviewerLetter,
   shownRows,
   type Choice,
   type DraftChoice,
   type Filter,
 } from '../core/cartview';
+import { mustieNames } from '../core/types';
 import { applyResultSchema, historyResponseSchema, panelResponseSchema, type HistoryResponse, type PanelView } from '../shared/views';
 import { SeriesHistory } from './history';
 
@@ -156,7 +158,12 @@ const WeedingCart = ({ view, cart, reload }: CartProps) => {
 
   const rows = shown.map((row) => {
     const draft = drafts.get(row.key);
-    const options = row.options.map((choice) => ({ label: draftLabel(choice), value: choice }));
+    const flat = row.options.map((choice) => ({ label: draftLabel(choice), value: choice }));
+    const reviewer = row.options.flatMap((choice) => {
+      const letter = reviewerLetter(choice);
+      return letter === null ? [] : [{ label: mustieNames[letter], value: choice }];
+    });
+    const options = [...flat.filter((option) => reviewerLetter(option.value) === null), ...(reviewer.length > 0 ? [{ label: 'Weed as', options: reviewer }] : [])];
     return {
       key: row.key,
       cells: [
@@ -225,7 +232,7 @@ const WeedingCart = ({ view, cart, reload }: CartProps) => {
                 spacing="compact"
                 placeholder="Choose…"
                 options={options}
-                value={options.find((option) => option.value === draft) ?? null}
+                value={flat.find((option) => option.value === draft) ?? null}
                 onChange={(option: unknown) => {
                   const value = valueOf(option);
                   if (isDraftChoice(value)) {
