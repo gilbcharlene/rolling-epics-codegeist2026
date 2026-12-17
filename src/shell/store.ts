@@ -108,14 +108,14 @@ export class KvsStore implements StorePort {
     await this.kv.set(previewKey(preview.id), preview);
   }
 
-  async takePreview(id: string): Promise<StoredPreview | null> {
+  async preview(id: string): Promise<StoredPreview | null> {
     const key = previewKey(id);
     const raw = await this.kv.get(key);
-    if (raw === undefined || raw === null) {
-      return null;
-    }
-    await this.kv.delete(key);
-    return parsed(storedPreviewSchema, key, raw);
+    return raw === undefined || raw === null ? null : parsed(storedPreviewSchema, key, raw);
+  }
+
+  async deletePreview(id: string): Promise<void> {
+    await this.kv.delete(previewKey(id));
   }
 
   async saveReport(id: string, stored: StoredReport): Promise<void> {

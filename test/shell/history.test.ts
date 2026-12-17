@@ -90,7 +90,9 @@ describe('the Weeding agent', () => {
     const again = previewIdOf(await agentPrepare(deps(utc(2027, 1, 5)), epicKey, 'TD-2=weed'));
     expect(await agentApply(deps(utc(2027, 1, 5)), again)).toMatchObject({ applied: 1, weedingCartUrl: `${siteUrl}/browse/${epicKey}` });
     expect(jira.issuesByKey.get(key('TD-2'))?.ticket).toMatchObject({ bucket: 'done', labels: ['weeded-irrelevant'] });
-    expect(errorOrNothing(await agentApply(deps(utc(2027, 1, 5)), again)).error).toContain('unknown');
+    const comments = jira.comments.length;
+    expect(await agentApply(deps(utc(2027, 1, 5) + previewLifetimeMs + 1), again)).toMatchObject({ applied: 1 });
+    expect(jira.comments.length).toBe(comments);
   });
 
   it('refuses an expired preview and bad decisions', async () => {

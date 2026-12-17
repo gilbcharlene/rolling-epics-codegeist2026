@@ -1,7 +1,7 @@
 import { parseDecisions, previewText, type PreviewLine } from '../core/agent';
 import { choiceLabels, choiceOf } from '../core/cartview';
 import { periodState } from '../core/history';
-import { mustieNames, type IssueKey } from '../core/types';
+import { assertNever, mustieNames, type IssueKey } from '../core/types';
 import { seriesDetail } from './history';
 import type { StoredSeries } from './ports';
 import { locate, panelView, planChoices, runChoicePlan, type UiDeps } from './ui';
@@ -130,7 +130,8 @@ export const agentPrepare = async (deps: AgentDeps, viewed: IssueKey, decisions:
     };
   });
   const id = deps.newId();
-  await deps.store.savePreview({ id, accountId: deps.accountId, epic, pairs: parsed.pairs, expiresAt: deps.now + previewLifetimeMs });
+  await deps.store.savePreview({ id, accountId: deps.accountId, epic, pairs: parsed.pairs, expiresAt: deps.now + previewLifetimeMs, progress: { kind: 'ready' } });
+  console.info('agent preview saved', { preview: id, epic, decisions: parsed.pairs.length });
   return {
     previewId: id,
     confirm: previewText(lines),
@@ -138,22 +139,48 @@ export const agentPrepare = async (deps: AgentDeps, viewed: IssueKey, decisions:
   };
 };
 
+const appliedAnswer = (deps: AgentDeps, epic: IssueKey, count: number): AgentAnswer => ({
+  applied: count,
+  weedingCartUrl: cartUrl(deps, epic),
+  restoreHint: 'Weeded tickets can be restored from the History tab after the period closes.',
+});
+
 export const agentApply = async (deps: AgentDeps, previewId: string): Promise<AgentAnswer> => {
-  const preview = await deps.store.takePreview(previewId);
+  const preview = await deps.store.preview(previewId);
   if (preview === null || preview.accountId !== deps.accountId) {
-    return { error: 'That preview is unknown or already used. Call prepare-decisions again.' };
+    console.info('agent apply refused', { preview: previewId, outcome: preview === null ? 'unknown' : 'other-user' });
+    return { error: 'That preview is unknown. Call prepare-decisions again.' };
+  }
+  switch (preview.progress.kind) {
+    case 'applied':
+      console.info('agent apply repeated', { preview: previewId });
+      return appliedAnswer(deps, preview.epic, preview.progress.count);
+    case 'applying':
+      return { applying: true, message: 'These decisions are being applied now. Check the Weeding Cart in a moment.', weedingCartUrl: cartUrl(deps, preview.epic) };
+    case 'ready':
+      break;
+    default:
+      return assertNever(preview.progress);
   }
   if (preview.expiresAt < deps.now) {
+    console.info('agent apply refused', { preview: previewId, outcome: 'expired' });
+    await deps.store.deletePreview(previewId);
     return { error: 'That preview expired. Call prepare-decisions again.' };
   }
+  await deps.store.savePreview({ ...preview, progress: { kind: 'applying' } });
   const plan = await planChoices(deps, preview.epic, deps.accountId, preview.pairs);
   if (plan.kind !== 'planned') {
+    console.info('agent apply refused', { preview: previewId, outcome: `cart-changed:${plan.kind}` });
+    await deps.store.deletePreview(previewId);
     return { error: 'The Weeding Cart changed since the preview. Call prepare-decisions again.' };
   }
   const result = await runChoicePlan(deps, plan.series, plan.ops, plan.requests.length);
-  return result.kind === 'applied'
-    ? { applied: result.count, weedingCartUrl: cartUrl(deps, preview.epic), restoreHint: 'Weeded tickets can be restored from the History tab after the period closes.' }
-    : { error: result.kind === 'failed' ? result.message : 'Rejected.' };
+  if (result.kind !== 'applied') {
+    await deps.store.deletePreview(previewId);
+    return { error: result.kind === 'failed' ? result.message : 'Rejected.' };
+  }
+  await deps.store.savePreview({ ...preview, progress: { kind: 'applied', count: result.count } });
+  return appliedAnswer(deps, preview.epic, result.count);
 };
 
 export const agentHistory = async (deps: AgentDeps, viewed: IssueKey): Promise<AgentAnswer> => {

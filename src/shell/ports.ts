@@ -38,7 +38,10 @@ export type StoredPreview = {
   readonly epic: IssueKey;
   readonly pairs: readonly DecisionPair[];
   readonly expiresAt: number;
+  readonly progress: PreviewProgress;
 };
+
+export type PreviewProgress = { readonly kind: 'ready' } | { readonly kind: 'applying' } | { readonly kind: 'applied'; readonly count: number };
 
 export interface JiraPort {
   children(epics: readonly IssueKey[], timeZone: string): Promise<readonly Child[]>;
@@ -77,7 +80,8 @@ export interface StorePort {
   savePreview(preview: StoredPreview): Promise<void>;
   saveDemoAges(ages: DemoAges): Promise<void>;
   demoAges(): Promise<DemoAges>;
-  takePreview(id: string): Promise<StoredPreview | null>;
+  preview(id: string): Promise<StoredPreview | null>;
+  deletePreview(id: string): Promise<void>;
   loadReport(id: string, period: PeriodIndex): Promise<StoredReport | null>;
   seriesForEpic(epic: IssueKey): Promise<string | null>;
   indexEpic(epic: IssueKey, id: string): Promise<void>;

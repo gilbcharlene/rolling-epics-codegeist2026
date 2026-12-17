@@ -93,6 +93,13 @@ export const storedPreviewSchema: z.ZodType<StoredPreview> = z.object({
   epic: issueKeySchema,
   pairs: z.array(z.object({ key: z.string(), choice: z.enum(['weed', 'roll-over', 'stay']) })),
   expiresAt: z.number(),
+  progress: z
+    .discriminatedUnion('kind', [
+      z.object({ kind: z.literal('ready') }),
+      z.object({ kind: z.literal('applying') }),
+      z.object({ kind: z.literal('applied'), count: z.number().int().nonnegative() }),
+    ])
+    .default({ kind: 'ready' }),
 });
 
 export const cartSchema: z.ZodType<Cart> = z.object({

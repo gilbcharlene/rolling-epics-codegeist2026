@@ -77,6 +77,9 @@ export const applyDecisions = async (payload: unknown, context: unknown): Promis
     return call;
   }
   const previewId = z.uuid().safeParse(inputs.parse(payload).previewId);
+  if (!previewId.success) {
+    console.info('agent apply refused', { outcome: 'not-a-uuid' });
+  }
   return previewId.success ? agentApply(call.deps, previewId.data) : { error: 'That preview is unknown. Call prepare-decisions again.' };
 };
 
