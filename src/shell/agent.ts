@@ -30,6 +30,7 @@ const cartEpic = async (deps: AgentDeps, viewed: IssueKey): Promise<IssueKey | n
 };
 
 const cartUrl = (deps: AgentDeps, epic: IssueKey): string => `${deps.siteUrl}/browse/${epic}`;
+const ticketUrl = (deps: AgentDeps, key: string): string => `${deps.siteUrl}/browse/${key}`;
 
 export const agentCart = async (deps: AgentDeps, viewed: IssueKey): Promise<AgentAnswer> => {
   const epic = await cartEpic(deps, viewed);
@@ -64,6 +65,7 @@ export const agentCart = async (deps: AgentDeps, viewed: IssueKey): Promise<Agen
     weedingNote: 'Any ticket can be weeded. A ticket with no MUSTIE reason needs the user\'s reason: send KEY=weed-<reason>.',
     tickets: view.cart.rows.map((row) => ({
       key: row.key,
+      url: ticketUrl(deps, row.key),
       summary: row.summary,
       status: row.status,
       recommendation: choiceLabels[row.recommended],
@@ -89,6 +91,7 @@ export const agentExplain = async (deps: AgentDeps, viewed: IssueKey, ticket: st
   }
   return {
     key: item.key,
+    url: ticketUrl(deps, item.key),
     summary: item.summary,
     status: visible,
     recommendation: choiceLabels[choiceOf(item.recommended)],
@@ -198,7 +201,11 @@ export const agentHistory = async (deps: AgentDeps, viewed: IssueKey): Promise<A
     return notRolling(viewed);
   }
   const detail = await seriesDetail(deps, located.series);
-  const reports = detail.periods.flatMap((period) => (period.report === null ? [] : [{ epic: period.epic, ...period.report }]));
+  const reports = detail.periods.flatMap((period) =>
+    period.report === null
+      ? []
+      : [{ epic: period.epic, ...period.report, weeded: period.report.weeded.map((line) => ({ ...line, url: ticketUrl(deps, line.key) })) }],
+  );
   return {
     series: detail.name,
     cadence: detail.cadence,

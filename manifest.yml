@@ -28,6 +28,7 @@ modules:
   rovo:agent:
     - key: weeding-agent
       name: Weeding agent
+      icon: resource:icons;icon.svg
       description: Recommends which open tickets in a rolling epic to weed, roll over or keep, using the library MUSTIE criteria.
       prompt: resource:agent;prompt.txt
       conversationStarters:

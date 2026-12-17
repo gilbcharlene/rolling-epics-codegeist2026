@@ -65,7 +65,7 @@ describe('the Weeding agent', () => {
     expect(answer).toMatchObject({ epic: epicKey, weedingCartUrl: `${siteUrl}/browse/${epicKey}`, daysLeft: 10, rollsOverTo: 'Tech Debt — Q1 2027' });
     expect(answer['counts']).toEqual({ total: 3, decided: 0, recommended: { 'Roll over': 1, Stay: 1, Weed: 1 } });
     expect(answer['tickets']).toEqual([
-      expect.objectContaining({ key: 'TD-1', recommendation: 'Roll over', mustie: [] }),
+      expect.objectContaining({ key: 'TD-1', url: `${siteUrl}/browse/TD-1`, recommendation: 'Roll over', mustie: [] }),
       expect.objectContaining({ key: 'TD-2', recommendation: 'Weed', mustie: ['Irrelevant'] }),
       expect.objectContaining({ key: 'TD-3', recommendation: 'Stay' }),
     ]);
