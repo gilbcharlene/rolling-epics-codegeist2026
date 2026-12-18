@@ -8,6 +8,7 @@ import { KvsStore } from '../shell/store';
 import { todayIn } from '../shell/rollover';
 import { seedBacklog, type SeedResult } from '../shell/seed';
 import { locate, messageOf, type UiDeps } from '../shell/ui';
+import { canUseDemoTools, isDevelopmentEnvironment } from './demo';
 
 export const historyContextSchema = z.object({
   accountId: z.string(),
@@ -22,12 +23,12 @@ export const historyContextSchema = z.object({
 
 export type HistoryContext = z.infer<typeof historyContextSchema>;
 
-export const isDev = (context: HistoryContext): boolean => context.environmentType?.toUpperCase() === 'DEVELOPMENT';
+export const isDev = (context: HistoryContext): boolean => isDevelopmentEnvironment(context.environmentType);
 
 export const devSeed = async (context: HistoryContext): Promise<SeedResult> => {
   const project = projectOf(context);
-  if (!isDev(context) || project === null) {
-    return { kind: 'failed', message: 'Seeding only runs in development, on a project page.' };
+  if (project === null || !(await canUseDemoTools(context.environmentType))) {
+    return { kind: 'failed', message: 'Only Jira admins can seed the demo backlog, on a project page.' };
   }
   try {
     return await seedBacklog(new ForgeJira(userRequester), new KvsStore(), project, todayIn(context.timezone ?? 'UTC', Date.now()));
@@ -54,11 +55,11 @@ export const getProjectSeries = async (context: HistoryContext): Promise<Project
   const project = projectOf(context);
   const deps = depsFor();
   if (project === null) {
-    return { siteUrl: context.siteUrl ?? '', dev: isDev(context), rows: [] };
+    return { siteUrl: context.siteUrl ?? '', dev: isDev(context), demo: await canUseDemoTools(context.environmentType), rows: [] };
   }
   const view = await projectSeries(deps, project, context.siteUrl ?? '');
   const visible = new Set<string>((await deps.jira.statuses(view.rows.flatMap((row) => toIssueKey(row.currentEpic) ?? []))).keys());
-  return { ...view, dev: isDev(context), rows: view.rows.filter((row) => visible.has(row.currentEpic)) };
+  return { ...view, dev: isDev(context), demo: await canUseDemoTools(context.environmentType), rows: view.rows.filter((row) => visible.has(row.currentEpic)) };
 };
 
 const seriesFor = async (deps: UiDeps, context: HistoryContext, id: string): Promise<StoredSeries | null> => {

@@ -4,6 +4,7 @@ import { toIssueKey, type IssueKey } from '../core/types';
 import { applyPayloadSchema, makeRollingPayloadSchema } from '../shared/views';
 import { ForgeJira, userRequester } from '../shell/jira';
 import { KvsStore } from '../shell/store';
+import { canUseDemoTools, isDevelopmentEnvironment } from './demo';
 import { applyChoices, makeRolling, panelView, setupInfo, type UiDeps } from '../shell/ui';
 
 export const uiContextSchema = z.object({
@@ -51,10 +52,10 @@ export const submitSetup = async (context: UiContext, payload: unknown) => {
   return result;
 };
 
-export const getPanel = async (context: UiContext) => ({
-  dev: context.environmentType?.toUpperCase() === 'DEVELOPMENT',
-  view: await panelView(depsFor(context), epicOf(context), context.siteUrl ?? ''),
-});
+export const getPanel = async (context: UiContext) => {
+  const [demo, view] = await Promise.all([canUseDemoTools(context.environmentType), panelView(depsFor(context), epicOf(context), context.siteUrl ?? '')]);
+  return { dev: isDevelopmentEnvironment(context.environmentType), demo, view };
+};
 
 export const applyCart = (context: UiContext, payload: unknown) =>
   applyChoices(depsFor(context), epicOf(context), context.accountId, applyPayloadSchema.parse(payload).choices);

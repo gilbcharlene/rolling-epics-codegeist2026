@@ -101,7 +101,7 @@ export const projectSeries = async (deps: UiDeps, project: string, siteUrl: stri
       rows.push(row);
     }
   }
-  return { siteUrl, dev: false, rows: rows.toSorted((left, right) => left.name.localeCompare(right.name)) };
+  return { siteUrl, dev: false, demo: false, rows: rows.toSorted((left, right) => left.name.localeCompare(right.name)) };
 };
 
 export const restoreTicket = async (

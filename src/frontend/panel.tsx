@@ -369,7 +369,7 @@ const WeedingCart = ({ view, cart, reload }: CartProps) => {
   );
 };
 
-const DevControls = ({ rolling, reload }: { readonly rolling: boolean; readonly reload: () => Promise<void> }) => {
+const DemoControls = ({ rolling, dev, reload }: { readonly rolling: boolean; readonly dev: boolean; readonly reload: () => Promise<void> }) => {
   const [message, setMessage] = useState('');
   const run = async (key: string, payload?: Record<string, string>) => {
     const result = await invoke(key, payload);
@@ -380,8 +380,8 @@ const DevControls = ({ rolling, reload }: { readonly rolling: boolean; readonly 
   };
   return (
     <Inline space="space.100" alignBlock="center" shouldWrap>
-      <Lozenge appearance="new">Dev</Lozenge>
-      {rolling ? null : <Button spacing="compact" onClick={() => void run('devMakeRolling')}>Make rolling (dev)</Button>}
+      <Lozenge appearance="new">Demo</Lozenge>
+      {rolling || !dev ? null : <Button spacing="compact" onClick={() => void run('devMakeRolling')}>Make rolling (dev)</Button>}
       {rolling ? <Button spacing="compact" onClick={() => void run('devRollOverNow', { stage: 'end' })}>Roll over now</Button> : null}
       {rolling ? <Button spacing="compact" onClick={() => void run('devRollOverNow', { stage: 'close' })}>Close window now</Button> : null}
       <Button spacing="compact" appearance="subtle" onClick={() => void reload()}>Refresh</Button>
@@ -407,7 +407,7 @@ const SeriesLine = ({ view }: { readonly view: Rolling }) => (
 );
 
 const App = () => {
-  const [state, setState] = useState<{ dev: boolean; view: PanelView } | null>(null);
+  const [state, setState] = useState<{ dev: boolean; demo: boolean; view: PanelView } | null>(null);
   const [error, setError] = useState(false);
   const [tab, setTab] = useState(0);
 
@@ -434,12 +434,12 @@ const App = () => {
   if (state === null) {
     return <Spinner />;
   }
-  const { dev, view } = state;
+  const { dev, demo, view } = state;
   if (view.kind === 'not-rolling') {
     return (
       <Stack space="space.150">
         <Text>Not rolling. Use Make rolling in the ••• menu.</Text>
-        {dev ? <DevControls rolling={false} reload={reload} /> : null}
+        {dev ? <DemoControls rolling={false} dev reload={reload} /> : null}
       </Stack>
     );
   }
@@ -474,7 +474,7 @@ const App = () => {
           <Box xcss={{ paddingBlock: 'space.200', width: '100%' }}>{tab === 1 ? <HistoryTab /> : null}</Box>
         </TabPanel>
       </Tabs>
-      {dev ? <DevControls rolling reload={reload} /> : null}
+      {demo ? <DemoControls rolling dev={dev} reload={reload} /> : null}
     </Stack>
   );
 };

@@ -6,6 +6,7 @@ import { hasMilestone, startSeries, type RollingConfig } from '../core/record';
 import { toIssueKey, type Day, type PositiveInt } from '../core/types';
 import { todayIn } from '../shell/rollover';
 import { KvsStore } from '../shell/store';
+import { canUseDemoTools, isDevelopmentEnvironment } from './demo';
 
 const queue = new Queue({ key: 'rollover' });
 
@@ -24,7 +25,7 @@ const epicSchema = z.object({
 
 const stageSchema = z.object({ stage: z.enum(['end', 'close']) });
 
-export const isDevelopment = (context: DevContext): boolean => context.environmentType?.toUpperCase() === 'DEVELOPMENT';
+export const isDevelopment = (context: DevContext): boolean => isDevelopmentEnvironment(context.environmentType);
 
 const epicKeyOf = (context: DevContext) => {
   const key = toIssueKey(context.extension.issue.key);
@@ -87,7 +88,7 @@ export const devMakeRolling = async (context: DevContext) => {
 };
 
 export const devRollOverNow = async (context: DevContext, payload: unknown) => {
-  if (!isDevelopment(context)) {
+  if (!(await canUseDemoTools(context.environmentType))) {
     return { ok: false };
   }
   const { stage } = stageSchema.parse(payload);

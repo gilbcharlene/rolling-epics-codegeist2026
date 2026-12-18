@@ -134,6 +134,7 @@ describe('history and restore', () => {
     expect(await projectSeries(deps(utc(2027, 1, 20)), 'TD', siteUrl)).toEqual({
       siteUrl,
       dev: false,
+      demo: false,
       rows: [
         expect.objectContaining({ id: epicKey, name: 'Tech Debt', cadence: 'Quarterly', currentEpic: next, review: 'Opens Apr 1, 2027', needsReview: false, ended: false, ends: 'Never' }),
       ],

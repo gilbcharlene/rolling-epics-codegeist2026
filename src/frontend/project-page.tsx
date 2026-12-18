@@ -139,7 +139,7 @@ const DevSeed = ({ siteUrl }: { readonly siteUrl: string }) => {
 
   return (
     <Inline space="space.100" alignBlock="center">
-      <Lozenge appearance="new">Dev</Lozenge>
+      <Lozenge appearance="new">Demo</Lozenge>
       <Button spacing="compact" isDisabled={busy} onClick={() => { void seed(); }}>
         {busy ? 'Seeding…' : 'Seed demo backlog'}
       </Button>
@@ -243,10 +243,10 @@ const DevEvals = () => {
   );
 };
 
-const DevTools = ({ siteUrl }: { readonly siteUrl: string }) => (
+const DemoTools = ({ view }: { readonly view: ProjectSeriesView }) => (
   <Stack space="space.200">
-    <DevSeed siteUrl={siteUrl} />
-    <DevEvals />
+    {view.demo ? <DevSeed siteUrl={view.siteUrl} /> : null}
+    {view.dev ? <DevEvals /> : null}
   </Stack>
 );
 
@@ -281,7 +281,7 @@ const App = () => {
     return (
       <Stack space="space.200">
         <EmptyState header="No rolling epics" description="Open an epic and use Make rolling in its ••• menu." />
-        {view.dev ? <DevTools siteUrl={view.siteUrl} /> : null}
+        <DemoTools view={view} />
       </Stack>
     );
   }
@@ -340,7 +340,7 @@ const App = () => {
         </Box>
         {selected === null ? null : <Detail seriesId={selected} onClose={() => { setSelected(null); }} />}
       </Inline>
-      {view.dev ? <DevTools siteUrl={view.siteUrl} /> : null}
+      <DemoTools view={view} />
     </Stack>
   );
 };

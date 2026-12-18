@@ -73,7 +73,7 @@ export const panelViewSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 
-export const panelResponseSchema = z.object({ dev: z.boolean(), view: panelViewSchema });
+export const panelResponseSchema = z.object({ dev: z.boolean(), demo: z.boolean(), view: panelViewSchema });
 
 export const applyPayloadSchema = z.object({
   choices: z.array(z.object({ key: z.string().max(40), choice: draftChoiceSchema })).min(1).max(10),
@@ -136,7 +136,7 @@ export const seriesRowSchema = z.object({
   reporter: z.string(),
 });
 
-export const projectSeriesSchema = z.object({ siteUrl: z.string(), dev: z.boolean(), rows: z.array(seriesRowSchema) });
+export const projectSeriesSchema = z.object({ siteUrl: z.string(), dev: z.boolean(), demo: z.boolean(), rows: z.array(seriesRowSchema) });
 
 export const seedResultSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('seeded'), epic: z.string(), count: z.number() }),
