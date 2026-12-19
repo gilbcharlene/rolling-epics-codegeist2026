@@ -88,6 +88,19 @@ describe('rankMatches', () => {
     ]);
   });
 
+  it('matches stemmed inflections while ranking exact matches ahead', () => {
+    const hits = rankMatches(
+      { key: mustKey('TD-131'), project: 'TD', summary: 'Retire legacy webhook retry', links: [] },
+      [
+        candidate({ key: 'PAY-1', project: 'PAY', summary: 'Remove legacy webhooks and retries' }),
+        candidate({ key: 'PAY-2', project: 'PAY', summary: 'Retire legacy webhook retry' }),
+      ],
+      new Set(),
+    );
+    expect(hits.map((each) => each.key)).toEqual(['PAY-2', 'PAY-1']);
+    expect(hits[1]?.matchedTerms).toEqual(['retire', 'legacy', 'webhook', 'retry'].filter((term) => term !== 'retire'));
+  });
+
   it('never returns the target ticket itself or more than the limit', () => {
     const keyArb = fc
       .tuple(fc.constantFrom('TD', 'PAY', 'OPS'), fc.integer({ min: 1, max: 30 }))

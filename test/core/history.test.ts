@@ -50,6 +50,13 @@ describe('review status', () => {
 });
 
 describe('restorePlan', () => {
+  it('returns a weeded ticket to the current open epic even when future epics exist ahead', () => {
+    const q2 = (q1 + 1) as PeriodIndex;
+    const aheadQ2 = openPeriod({ period: q2, epic: key('TD-301') });
+    const plan = restorePlan(seriesRecord({ kind: 'never' }, [closedQ4, currentQ1, aheadQ2]), stored, key('TD-2'), 'approver-1');
+    expect(plan).toMatchObject({ kind: 'restore', key: 'TD-2', target: 'TD-300', targetName: 'Tech Debt — Q1 2027', label: 'weeded-irrelevant' });
+  });
+
   it('returns a weeded ticket to the newest open epic and removes its label', () => {
     const plan = restorePlan(seriesRecord({ kind: 'never' }, [closedQ4, currentQ1]), stored, key('TD-2'), 'approver-1');
     expect(plan).toMatchObject({ kind: 'restore', key: 'TD-2', target: 'TD-300', targetName: 'Tech Debt — Q1 2027', label: 'weeded-irrelevant' });

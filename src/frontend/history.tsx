@@ -160,7 +160,7 @@ export const SeriesHistory = ({ detail, reload, showCartLink, scrollHeight }: Hi
   const hidden = showEarlier ? 0 : earlier;
   const visible = detail.periods.slice(hidden);
   const period = detail.periods.find((each) => each.period === chosen) ?? null;
-  const open = detail.periods.findLast((each) => each.state !== 'closed');
+  const open = detail.periods.find((each) => each.state === 'current') ?? detail.periods.find((each) => each.state !== 'closed');
   const target = open?.name ?? null;
 
   const restore = async (key: string): Promise<RestoreResultView> => {

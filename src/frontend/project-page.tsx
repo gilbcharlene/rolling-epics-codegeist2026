@@ -98,7 +98,12 @@ const Detail = ({ seriesId, onClose }: { readonly seriesId: string; readonly onC
           </Stack>
           <Inline space="space.050">
             {state?.kind === 'series' ? (
-              <LinkButton appearance="subtle" spacing="compact" href={`${state.detail.siteUrl}/browse/${state.detail.periods.at(-1)?.epic ?? state.detail.id}`} target="_blank">
+              <LinkButton
+                appearance="subtle"
+                spacing="compact"
+                href={`${state.detail.siteUrl}/browse/${(state.detail.periods.find((each) => each.state === 'current') ?? state.detail.periods.find((each) => each.state !== 'closed') ?? state.detail.periods.at(-1))?.epic ?? state.detail.id}`}
+                target="_blank"
+              >
                 <Icon glyph="shortcut" label="Open current epic" />
               </LinkButton>
             ) : null}

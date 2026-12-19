@@ -52,6 +52,34 @@ export const matchJql = (ticketKey: IssueKey, terms: readonly string[]): string 
   return `key != ${ticketKey} AND (${clauses}) ORDER BY updated DESC`;
 };
 
+const stem = (token: string): string => {
+  if (token.length <= 4) {
+    return token;
+  }
+  if (token.endsWith('ies') && token.length > 5) {
+    return `${token.slice(0, -3)}y`;
+  }
+  if (token.endsWith('ing') && token.length > 6) {
+    return token.slice(0, -3);
+  }
+  if (token.endsWith('ers') && token.length > 6) {
+    return token.slice(0, -3);
+  }
+  if (token.endsWith('es') && token.length > 5 && /(?:s|x|z|ch|sh)es$/.test(token)) {
+    return token.slice(0, -2);
+  }
+  if (token.endsWith('ed') && token.length > 5) {
+    return token.slice(0, -2);
+  }
+  if (token.endsWith('er') && token.length > 5) {
+    return token.slice(0, -2);
+  }
+  if (token.endsWith('s') && !token.endsWith('ss')) {
+    return token.slice(0, -1);
+  }
+  return token;
+};
+
 const scopeOf = (candidate: MatchCandidate, project: string, cartKeys: ReadonlySet<IssueKey>): MatchScope => {
   if (cartKeys.has(candidate.key)) {
     return 'in-cart';
@@ -76,13 +104,16 @@ export const rankMatches = (
   const ranked: RankedMatch[] = [];
   for (const candidate of byKey.values()) {
     const candidateTokens = new Set(tokensOf(candidate.summary));
-    const matchedTerms = terms.filter((term) => candidateTokens.has(term));
+    const candidateStems = new Set([...candidateTokens].map(stem));
+    const matchedTerms = terms.filter((term) => candidateTokens.has(term) || candidateStems.has(stem(term)));
+    const exactCount = matchedTerms.filter((term) => candidateTokens.has(term)).length;
     const alreadyLinked = linked.has(candidate.key);
     const scope = scopeOf(candidate, target.project, cartKeys);
     if (!alreadyLinked && matchedTerms.length === 0) {
       continue;
     }
-    const overlap = terms.length === 0 ? 0 : matchedTerms.length / terms.length;
+    const weighted = exactCount + (matchedTerms.length - exactCount) * 0.7;
+    const overlap = terms.length === 0 ? 0 : weighted / terms.length;
     const score = (alreadyLinked ? 10 : 0) + (scope === 'other-project' ? 1 : 0) + overlap;
     ranked.push({ ...candidate, scope, alreadyLinked, matchedTerms, score });
   }

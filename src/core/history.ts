@@ -90,8 +90,10 @@ export type RestorePlan =
   | { readonly kind: 'already-restored' }
   | { readonly kind: 'no-open-epic' };
 
-const openEpic = (record: SeriesRecord): PeriodRecord | undefined =>
-  record.periods.filter((period) => !hasMilestone(period, 'closed')).toSorted((left, right) => right.period - left.period).at(0);
+const openEpic = (record: SeriesRecord): PeriodRecord | undefined => {
+  const open = record.periods.filter((period) => !hasMilestone(period, 'closed')).toSorted((left, right) => left.period - right.period);
+  return open.find((period) => periodState(period) === 'current') ?? open.at(0);
+};
 
 export const restorePlan = (record: SeriesRecord, stored: StoredReport, key: IssueKey, approver: string): RestorePlan => {
   const weeded: WeededLine | undefined = stored.report.weeded.find((line) => line.key === key);
