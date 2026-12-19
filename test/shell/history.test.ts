@@ -241,6 +241,12 @@ describe('history and restore', () => {
     expect(restoreComments).toHaveLength(1);
   });
 
+  it('falls back to the stored series siteUrl when agent siteUrl is empty', async () => {
+    const { deps } = await rolledOver();
+    const answer = await agentCart({ ...deps(utc(2027, 1, 5)), siteUrl: '' }, epicKey);
+    expect(answer).toMatchObject({ weedingCartUrl: `${siteUrl}/browse/${epicKey}` });
+  });
+
   it('keeps byReason aligned with visible weeded tickets', async () => {
     const { jira, store, deps } = await closedWithWeedSetup();
     const series = await store.load(epicKey);

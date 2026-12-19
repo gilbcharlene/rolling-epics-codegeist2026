@@ -77,6 +77,8 @@ export const makeRolling = async (deps: UiDeps, input: MakeRollingInput): Promis
     }
     if (setup.preview.current !== info.summary) {
       await deps.jira.rename(input.epic, setup.preview.current);
+    } else if (!(await deps.jira.canEdit(input.epic))) {
+      return { kind: 'failed', message: "You don't have permission to change this epic." };
     }
     const config: RollingConfig = {
       series: setup.series,

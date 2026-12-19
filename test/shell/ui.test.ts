@@ -59,6 +59,19 @@ describe('making an epic rolling', () => {
     expect(await store.seriesIds()).toEqual([]);
   });
 
+  it('checks edit permission even when the epic summary already matches the period name', async () => {
+    const { jira, store, deps } = fixture();
+    jira.add(child({ key: epicKey, summary: 'Q4 2026', issueType: 'Epic' }), null);
+    jira.readOnly.add(epicKey);
+    const form = { ...defaultSetupForm(dayOf(2026, 12, 15)), pattern: '{period}' };
+    expect(await makeRolling(deps(utc(2026, 12, 15)), { epic: epicKey, form, closeStatus: null, approver, siteUrl })).toEqual({
+      kind: 'failed',
+      message: "You don't have permission to change this epic.",
+    });
+    expect(jira.renamed).toEqual([]);
+    expect(await store.seriesIds()).toEqual([]);
+  });
+
   it('saves nothing when the user cannot edit the epic', async () => {
     const { jira, store, deps } = fixture();
     jira.failNext = { method: 'rename', status: 403 };

@@ -31,15 +31,18 @@ const cartEpic = async (deps: AgentDeps, viewed: IssueKey): Promise<IssueKey | n
   return located === null ? null : reviewEpicOf(located.series, viewed);
 };
 
-const cartUrl = (deps: AgentDeps, epic: IssueKey): string => `${deps.siteUrl}/browse/${epic}`;
-const ticketUrl = (deps: AgentDeps, key: string): string => `${deps.siteUrl}/browse/${key}`;
+const siteUrlOf = (deps: AgentDeps, fallback: string): string => (deps.siteUrl === '' ? fallback : deps.siteUrl);
+const cartUrl = (siteUrl: string, epic: IssueKey): string => `${siteUrl}/browse/${epic}`;
+const ticketUrl = (siteUrl: string, key: string): string => `${siteUrl}/browse/${key}`;
 
 export const agentCart = async (deps: AgentDeps, viewed: IssueKey): Promise<AgentAnswer> => {
-  const epic = await cartEpic(deps, viewed);
-  if (epic === null) {
+  const located = await locate(deps.store, viewed);
+  if (located === null) {
     return notRolling(viewed);
   }
-  const view = await panelView(deps, epic, deps.siteUrl);
+  const epic = reviewEpicOf(located.series, viewed);
+  const siteUrl = siteUrlOf(deps, located.series.siteUrl);
+  const view = await panelView(deps, epic, siteUrl);
   if (view.kind === 'not-rolling') {
     return notRolling(viewed);
   }
@@ -52,7 +55,7 @@ export const agentCart = async (deps: AgentDeps, viewed: IssueKey): Promise<Agen
   }
   return {
     epic,
-    weedingCartUrl: cartUrl(deps, epic),
+    weedingCartUrl: cartUrl(siteUrl, epic),
     reviewCloses: view.cart.closesOn,
     daysLeft: view.cart.daysLeft,
     rollsOverTo: view.cart.next,
@@ -67,7 +70,7 @@ export const agentCart = async (deps: AgentDeps, viewed: IssueKey): Promise<Agen
     weedingNote: 'Any ticket can be weeded. A ticket with no MUSTIE reason needs the user\'s reason: send KEY=weed-<reason>.',
     tickets: view.cart.rows.map((row) => ({
       key: row.key,
-      url: ticketUrl(deps, row.key),
+      url: ticketUrl(siteUrl, row.key),
       summary: row.summary,
       status: row.status,
       recommendation: choiceLabels[row.recommended],
@@ -86,6 +89,7 @@ export const agentExplain = async (deps: AgentDeps, viewed: IssueKey, ticket: st
     return notRolling(viewed);
   }
   const located = await locate(deps.store, epic);
+  const siteUrl = siteUrlOf(deps, located?.series.siteUrl ?? '');
   const item = located?.period.cart?.items.find((each) => each.key === ticket);
   const visible = item === undefined ? undefined : (await deps.jira.statuses([item.key])).get(item.key);
   if (item === undefined || visible === undefined) {
@@ -93,14 +97,14 @@ export const agentExplain = async (deps: AgentDeps, viewed: IssueKey, ticket: st
   }
   return {
     key: item.key,
-    url: ticketUrl(deps, item.key),
+    url: ticketUrl(siteUrl, item.key),
     summary: item.summary,
     status: visible,
     recommendation: choiceLabels[choiceOf(item.recommended)],
     reasons: item.reasons.map((reason) => ({ mustie: mustieNames[reason.letter], evidence: reason.evidence, by: reason.source === 'agent' ? 'AI judgment' : 'rule' })),
     evidence: item.evidence,
     rolledOver: item.rolloverCount,
-    weedingCartUrl: cartUrl(deps, epic),
+    weedingCartUrl: cartUrl(siteUrl, epic),
   };
 };
 
@@ -126,6 +130,7 @@ export const agentFindMatches = async (deps: AgentDeps, viewed: IssueKey, ticket
     return notRolling(viewed);
   }
   const located = await locate(deps.store, epic);
+  const siteUrl = siteUrlOf(deps, located?.series.siteUrl ?? '');
   const cartItems = located?.period.cart?.items ?? [];
   const item = cartItems.find((each) => each.key === ticket);
   const visible = item === undefined ? undefined : (await deps.jira.statuses([item.key])).get(item.key);
@@ -150,12 +155,12 @@ export const agentFindMatches = async (deps: AgentDeps, viewed: IssueKey, ticket
   );
   return {
     key: ticket,
-    url: ticketUrl(deps, ticket),
+    url: ticketUrl(siteUrl, ticket),
     summary: detail.summary,
-    weedingCartUrl: cartUrl(deps, epic),
+    weedingCartUrl: cartUrl(siteUrl, epic),
     matches: ranked.map((match) => ({
       key: match.key,
-      url: ticketUrl(deps, match.key),
+      url: ticketUrl(siteUrl, match.key),
       project: match.project,
       summary: match.summary,
       status: match.status,
@@ -224,9 +229,9 @@ export const agentPrepare = async (deps: AgentDeps, viewed: IssueKey, decisions:
   };
 };
 
-const appliedAnswer = (deps: AgentDeps, epic: IssueKey, count: number): AgentAnswer => ({
+const appliedAnswer = (siteUrl: string, epic: IssueKey, count: number): AgentAnswer => ({
   applied: count,
-  weedingCartUrl: cartUrl(deps, epic),
+  weedingCartUrl: cartUrl(siteUrl, epic),
   restoreHint: 'Weeded tickets can be restored from the History tab after the period closes.',
 });
 
@@ -236,12 +241,14 @@ export const agentApply = async (deps: AgentDeps, previewId: string): Promise<Ag
     console.info('agent apply refused', { preview: previewId, outcome: preview === null ? 'unknown' : 'other-user' });
     return { error: 'That preview is unknown. Call prepare-decisions again.' };
   }
+  const located = await locate(deps.store, preview.epic);
+  const siteUrl = siteUrlOf(deps, located?.series.siteUrl ?? '');
   switch (preview.progress.kind) {
     case 'applied':
       console.info('agent apply repeated', { preview: previewId });
-      return appliedAnswer(deps, preview.epic, preview.progress.count);
+      return appliedAnswer(siteUrl, preview.epic, preview.progress.count);
     case 'applying':
-      return { applying: true, message: 'These decisions are being applied now. Check the Weeding Cart in a moment.', weedingCartUrl: cartUrl(deps, preview.epic) };
+      return { applying: true, message: 'These decisions are being applied now. Check the Weeding Cart in a moment.', weedingCartUrl: cartUrl(siteUrl, preview.epic) };
     case 'ready':
       break;
     default:
@@ -265,7 +272,7 @@ export const agentApply = async (deps: AgentDeps, previewId: string): Promise<Ag
     return { error: result.kind === 'failed' ? result.message : 'Rejected.' };
   }
   await deps.store.savePreview({ ...preview, progress: { kind: 'applied', count: result.count } });
-  return appliedAnswer(deps, preview.epic, result.count);
+  return appliedAnswer(siteUrl, preview.epic, result.count);
 };
 
 export const agentHistory = async (deps: AgentDeps, viewed: IssueKey): Promise<AgentAnswer> => {
@@ -273,11 +280,12 @@ export const agentHistory = async (deps: AgentDeps, viewed: IssueKey): Promise<A
   if (located === null) {
     return notRolling(viewed);
   }
+  const siteUrl = siteUrlOf(deps, located.series.siteUrl);
   const detail = await seriesDetail(deps, located.series);
   const reports = detail.periods.flatMap((period) =>
     period.report === null
       ? []
-      : [{ epic: period.epic, ...period.report, weeded: period.report.weeded.map((line) => ({ ...line, url: ticketUrl(deps, line.key) })) }],
+      : [{ epic: period.epic, ...period.report, weeded: period.report.weeded.map((line) => ({ ...line, url: ticketUrl(siteUrl, line.key) })) }],
   );
   return {
     series: detail.name,

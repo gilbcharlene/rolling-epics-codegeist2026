@@ -48,7 +48,11 @@ export const getHistory = async (context: HistoryContext): Promise<HistoryRespon
   const epic = toIssueKey(context.extension.issue?.key ?? '');
   const deps = depsFor();
   const located = epic === null ? null : await locate(deps.store, epic);
-  return located === null ? { kind: 'not-rolling' } : { kind: 'series', detail: await seriesDetail(deps, located.series) };
+  if (epic === null || located === null) {
+    return { kind: 'not-rolling' };
+  }
+  const visible = await deps.jira.statuses([epic]);
+  return visible.has(epic) ? { kind: 'series', detail: await seriesDetail(deps, located.series) } : { kind: 'not-rolling' };
 };
 
 export const getProjectSeries = async (context: HistoryContext): Promise<ProjectSeriesView> => {

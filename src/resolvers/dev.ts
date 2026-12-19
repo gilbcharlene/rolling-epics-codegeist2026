@@ -36,6 +36,9 @@ const epicKeyOf = (context: DevContext) => {
 };
 
 export const devStatus = async (context: DevContext) => {
+  if (!(await canUseDemoTools(context.environmentType))) {
+    return { dev: false, rolling: false, periods: [], failure: null };
+  }
   const store = new KvsStore();
   const id = await store.seriesForEpic(epicKeyOf(context));
   const series = id === null ? null : await store.load(id);
