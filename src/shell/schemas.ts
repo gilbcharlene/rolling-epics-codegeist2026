@@ -44,7 +44,11 @@ const rollOverSchema = z.object({ kind: z.literal('roll-over') });
 const staySchema = z.object({ kind: z.literal('stay') });
 export const weedReasonSchema: z.ZodType<WeedReason> = z.union([
   signalSchema,
-  z.object({ letter: z.enum(['M', 'U', 'S', 'T', 'I', 'E']), source: z.literal('reviewer') }),
+  z.object({ letter: z.enum(['M', 'U', 'T', 'I']), source: z.literal('reviewer') }),
+  z.object({ letter: z.literal('S'), source: z.literal('reviewer'), by: issueKeySchema }),
+  z.object({ letter: z.literal('S'), source: z.literal('reviewer') }),
+  z.object({ letter: z.literal('E'), source: z.literal('reviewer'), at: issueKeySchema }),
+  z.object({ letter: z.literal('E'), source: z.literal('reviewer') }),
 ]);
 
 const weedSchema = z.object({ kind: z.literal('weed'), reason: weedReasonSchema });
@@ -93,11 +97,18 @@ const reportSchema: z.ZodType<Report> = z.object({
 
 export const storedReportSchema: z.ZodType<StoredReport> = z.object({ report: reportSchema, restored: z.array(issueKeySchema) });
 
+const previewChoiceSchema = z.enum(['roll-over', 'stay', 'weed', 'weed:M', 'weed:U', 'weed:S', 'weed:T', 'weed:I', 'weed:E']);
+
 export const storedPreviewSchema: z.ZodType<StoredPreview> = z.object({
   id: z.string(),
   accountId: z.string(),
   epic: issueKeySchema,
-  pairs: z.array(z.object({ key: z.string(), choice: z.enum(['roll-over', 'stay', 'weed', 'weed:M', 'weed:U', 'weed:S', 'weed:T', 'weed:I', 'weed:E']) })),
+  pairs: z.array(
+    z.union([
+      z.object({ key: z.string(), choice: previewChoiceSchema, target: issueKeySchema }),
+      z.object({ key: z.string(), choice: previewChoiceSchema }),
+    ]),
+  ),
   expiresAt: z.number(),
   progress: z
     .discriminatedUnion('kind', [

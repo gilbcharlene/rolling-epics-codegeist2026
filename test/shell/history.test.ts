@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { plainText } from '../../src/core/adf';
 import { dayOf } from '../../src/core/period';
 import type { IssueKey, PeriodIndex } from '../../src/core/types';
-import { agentApply, agentCart, agentExplain, agentHistory, agentPrepare, previewLifetimeMs, type AgentDeps } from '../../src/shell/agent';
+import { agentApply, agentCart, agentExplain, agentFindMatches, agentHistory, agentPrepare, previewLifetimeMs, type AgentDeps } from '../../src/shell/agent';
 import { projectSeries, restoreTicket, seriesDetail } from '../../src/shell/history';
 import type { StoredSeries } from '../../src/shell/ports';
 import { runRollover } from '../../src/shell/rollover';
@@ -104,6 +104,54 @@ describe('the Weeding agent', () => {
     expect(await agentPrepare(deps(utc(2027, 1, 5)), epicKey, 'TD-1=stay')).toEqual({ error: "TD-1 can't be set that way." });
     expect(await agentPrepare(deps(utc(2027, 1, 5)), epicKey, 'TD-2=delete')).toEqual({ error: '"TD-2=delete" needs weed, weed-<reason>, roll-over or stay.' });
     expect(errorOrNothing(await agentPrepare(deps(utc(2027, 1, 5)), key('TD-1'), 'TD-2=weed')).error).toContain("isn't a rolling epic");
+  });
+
+  it('finds cross-project matches and respects visibility', async () => {
+    const { jira, deps } = await rolledOver();
+    jira.add(child({ key: key('PAY-42'), summary: 'Speed up search indexing' }), null);
+    jira.add(child({ key: key('OPS-9'), summary: 'Search cluster alerts' }), null);
+    jira.hidden.add(key('OPS-9'));
+    const found = await agentFindMatches(deps(utc(2027, 1, 5)), epicKey, key('TD-2'));
+    expect(found).toMatchObject({ key: 'TD-2', url: `${siteUrl}/browse/TD-2`, weedingCartUrl: `${siteUrl}/browse/${epicKey}` });
+    expect(found['matches']).toEqual([
+      expect.objectContaining({ key: 'PAY-42', url: `${siteUrl}/browse/PAY-42`, project: 'PAY', scope: 'other-project', alreadyLinked: false }),
+      expect.objectContaining({ key: 'TD-3', project: 'TD', scope: 'in-cart', alreadyLinked: false }),
+      expect.objectContaining({ key: 'TD-1', project: 'TD', scope: 'in-cart', alreadyLinked: false }),
+    ]);
+    expect(await agentFindMatches(deps(utc(2027, 1, 5)), epicKey, key('TD-99'))).toEqual({ error: `TD-99 isn't in the Weeding Cart for ${epicKey}.` });
+  });
+
+  it('weeds with a reviewer target key, links the target, and rejects missing or hidden targets', async () => {
+    const { jira, deps } = await rolledOver();
+    jira.add(child({ key: key('PAY-42'), summary: 'Speed up search indexing' }), null);
+    jira.add(child({ key: key('OPS-9'), summary: 'Hidden target' }), null);
+    jira.hidden.add(key('OPS-9'));
+    expect(await agentPrepare(deps(utc(2027, 1, 5)), epicKey, 'TD-1=weed-elsewhere:OPS-9')).toEqual({
+      error: "OPS-9 wasn't found or you can't view it.",
+    });
+    expect(await agentPrepare(deps(utc(2027, 1, 5)), epicKey, 'TD-1=weed-elsewhere:MISSING-1')).toEqual({
+      error: "MISSING-1 wasn't found or you can't view it.",
+    });
+    const prepared = await agentPrepare(deps(utc(2027, 1, 5)), epicKey, 'TD-1=weed-elsewhere:PAY-42, TD-2=weed-superseded:PAY-42');
+    expect(prepared['confirm']).toBe(
+      [
+        'Weed 2?',
+        'TD-1 Cache search results: closes as Elsewhere: PAY-42 (your call), with a comment and a weeded label.',
+        'TD-2 Speed up search: closes as Superseded by PAY-42 (your call), with a comment and a weeded label.',
+      ].join('\n'),
+    );
+    const id = previewIdOf(prepared);
+    expect(await agentApply(deps(utc(2027, 1, 5)), id)).toMatchObject({ applied: 2 });
+    expect(jira.links).toEqual(
+      expect.arrayContaining([
+        { kind: 'relates', from: key('TD-1'), to: key('PAY-42') },
+        { kind: 'duplicate', from: key('TD-2'), to: key('PAY-42') },
+      ]),
+    );
+    const td1Comment = jira.comments.find((each) => each.issue === key('TD-1'));
+    expect(td1Comment && plainText(td1Comment.body)).toContain("Elsewhere: PAY-42 (reviewer's call)");
+    const td2Comment = jira.comments.find((each) => each.issue === key('TD-2'));
+    expect(td2Comment && plainText(td2Comment.body)).toContain("Superseded by PAY-42 (reviewer's call)");
   });
 });
 

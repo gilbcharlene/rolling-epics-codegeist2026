@@ -44,6 +44,12 @@ export const weededLabel = (signal: WeedReason): string => `weeded-${mustieNames
 
 export const reasonText = (signal: WeedReason): string => {
   if (signal.source === 'reviewer') {
+    if (signal.letter === 'S' && signal.by !== undefined) {
+      return `Superseded by ${signal.by} (reviewer's call)`;
+    }
+    if (signal.letter === 'E' && signal.at !== undefined) {
+      return `Elsewhere: ${signal.at} (reviewer's call)`;
+    }
     return `${mustieNames[signal.letter]} (reviewer's call)`;
   }
   switch (signal.letter) {
@@ -95,14 +101,11 @@ const problemOf = (
 type ReasonLink = { readonly link: 'duplicate' | 'relates'; readonly to: IssueKey };
 
 const linkOf = (reason: WeedReason): ReasonLink | null => {
-  if (reason.source === 'reviewer') {
-    return null;
-  }
   switch (reason.letter) {
     case 'S':
-      return { link: 'duplicate', to: reason.by };
+      return reason.by === undefined ? null : { link: 'duplicate', to: reason.by };
     case 'E':
-      return { link: 'relates', to: reason.at };
+      return reason.at === undefined ? null : { link: 'relates', to: reason.at };
     case 'M':
     case 'U':
     case 'T':

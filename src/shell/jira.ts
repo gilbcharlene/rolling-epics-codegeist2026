@@ -1,8 +1,9 @@
 import api, { getAppContext, route, type Route } from '@forge/api';
 import { z } from 'zod';
 import type { AdfDoc } from '../core/adf';
+import type { MatchCandidate } from '../core/matches';
 import type { Child } from '../core/record';
-import { toIssueKey, type IssueKey, type Ticket } from '../core/types';
+import { bucketOfStatusCategory, toIssueKey, type IssueKey, type Ticket } from '../core/types';
 import { baseFields, fieldIdsOf, fieldListSchema, toChild, toTicket, type FieldIds } from './mapping';
 import { JiraRequestError, RateLimitedError, type ClosePreference, type CloseResult, type EpicInfo, type IssueLinkKind, type IssueTypeRef, type JiraPort, type NewIssue, type SeedPort } from './ports';
 
@@ -57,6 +58,22 @@ const epicInfoSchema = z.object({
 const statusPageSchema = z.object({
   issues: z.array(z.object({ key: z.string(), fields: z.object({ status: z.object({ name: z.string() }) }) })),
   nextPageToken: z.string().optional(),
+});
+
+const relatedPageSchema = z.object({
+  issues: z.array(
+    z.object({
+      key: z.string(),
+      fields: z.object({
+        summary: z.string(),
+        project: z.object({ key: z.string() }),
+        issuetype: z.object({ name: z.string() }),
+        status: z.object({ name: z.string(), statusCategory: z.object({ key: z.string() }) }),
+        updated: z.string(),
+        parent: z.object({ key: z.string() }).nullish(),
+      }),
+    }),
+  ),
 });
 
 const jqlString = (value: string): string => `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
@@ -273,6 +290,35 @@ export class ForgeJira implements JiraPort, SeedPort {
     }
     const pages = await Promise.all(chunks.map((chunk) => this.statusChunk(chunk)));
     return new Map(pages.flat());
+  }
+
+  async searchRelated(jql: string, maxResults: number): Promise<readonly MatchCandidate[]> {
+    const page = relatedPageSchema.parse(
+      await this.call('search related', route`/rest/api/3/search/jql`, 'POST', {
+        jql,
+        fields: ['summary', 'project', 'issuetype', 'status', 'updated', 'parent'],
+        maxResults,
+      }),
+    );
+    return page.issues.flatMap((issue): readonly MatchCandidate[] => {
+      const key = toIssueKey(issue.key);
+      const statusCategory = bucketOfStatusCategory(issue.fields.status.statusCategory.key);
+      if (key === null || statusCategory === null) {
+        return [];
+      }
+      return [
+        {
+          key,
+          project: issue.fields.project.key,
+          summary: issue.fields.summary,
+          status: issue.fields.status.name,
+          statusCategory,
+          issueType: issue.fields.issuetype.name,
+          updated: issue.fields.updated,
+          parent: issue.fields.parent?.key === undefined ? null : toIssueKey(issue.fields.parent.key),
+        },
+      ];
+    });
   }
 
   private async statusChunk(keys: readonly IssueKey[]): Promise<readonly (readonly [IssueKey, string])[]> {

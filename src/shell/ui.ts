@@ -141,7 +141,7 @@ export const panelView = async (deps: UiDeps, epic: IssueKey, siteUrl: string): 
   };
 };
 
-export type ChoiceRequest = { readonly key: string; readonly choice: DraftChoice };
+export type ChoiceRequest = { readonly key: string; readonly choice: DraftChoice; readonly target?: IssueKey };
 
 export type ChoicePlan =
   | { readonly kind: 'planned'; readonly series: StoredSeries; readonly ops: readonly PlanOp[]; readonly requests: readonly DecisionRequest[] }
@@ -157,9 +157,9 @@ export const planChoices = async (deps: UiDeps, epic: IssueKey, approver: string
   const cart = located.period.cart;
   const requests: DecisionRequest[] = [];
   const problems: { key: string; problem: string }[] = [];
-  for (const { key, choice } of choices) {
+  for (const { key, choice, target } of choices) {
     const item = cart.items.find((each) => each.key === key);
-    const request = item === undefined ? null : requestFor(item, choice);
+    const request = item === undefined ? null : requestFor(item, choice, target);
     if (request === null) {
       problems.push({ key, problem: item === undefined ? 'not-in-cart' : 'not-allowed' });
     } else {

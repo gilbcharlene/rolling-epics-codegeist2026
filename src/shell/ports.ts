@@ -1,6 +1,7 @@
 import type { AdfDoc } from '../core/adf';
 import type { Prompt } from '../core/prompt';
 import type { Cart } from '../core/cart';
+import type { MatchCandidate } from '../core/matches';
 import type { Child, SeriesRecord } from '../core/record';
 import type { DecisionPair } from '../core/agent';
 import type { StoredReport } from '../core/history';
@@ -57,6 +58,7 @@ export interface JiraPort {
   rename(issue: IssueKey, summary: string): Promise<void>;
   doneStatuses(issue: IssueKey): Promise<readonly string[]>;
   statuses(keys: readonly IssueKey[]): Promise<ReadonlyMap<IssueKey, string>>;
+  searchRelated(jql: string, maxResults: number): Promise<readonly MatchCandidate[]>;
   reopen(issue: IssueKey): Promise<'reopened' | 'not-done' | 'no-transition'>;
   removeLabel(issue: IssueKey, label: string): Promise<void>;
   showPanel(issue: IssueKey): Promise<'added' | 'already-set'>;

@@ -47,7 +47,7 @@ const withJudgment = async (deps: RolloverDeps, snapshot: RolloverSnapshot): Pro
       continue;
     }
     const candidateKeys = new Set(candidates.map((ticket) => ticket.key));
-    const others = input.children.filter((ticket) => !candidateKeys.has(ticket.key));
+    const others = [...input.children, ...input.related].filter((ticket) => !candidateKeys.has(ticket.key));
     const result = await judge(deps.llm, candidates, others);
     deps.log('judgment', { candidates: candidates.length, failedBatches: result.failedBatches, dropped: result.dropped });
     for (const [key, value] of result.signals) {

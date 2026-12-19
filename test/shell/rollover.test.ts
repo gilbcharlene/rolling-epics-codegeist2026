@@ -151,6 +151,25 @@ describe('runRollover', () => {
     expect(jira.comments).toEqual([]);
   });
 
+  it('passes linked issues outside the epic to the model for judgment', async () => {
+    const elsewhereReply = JSON.stringify({
+      tickets: [{ key: 'TD-2', signals: [{ letter: 'E', evidence: 'Tracked in PAY-42.', relatedKey: 'PAY-42' }] }],
+    });
+    const { jira, store, llm, deps } = await setup(elsewhereReply);
+    const td2 = jira.issuesByKey.get(key('TD-2'));
+    if (td2 === undefined) {
+      throw new Error('TD-2 missing');
+    }
+    td2.ticket = { ...td2.ticket, links: [key('PAY-42')] };
+    jira.add(child({ key: key('PAY-42'), summary: 'Search latency owned by Payments', updated: dayOf(2025, 2, 1) }), null);
+    await runRollover(deps, seriesId, periodEnds);
+    expect(llm.calls[0]).toContain('PAY-42');
+    const item = (await loaded(store)).record.periods[0]?.cart?.items.find((each) => each.key === 'TD-2');
+    expect(item?.reasons).toEqual(
+      expect.arrayContaining([{ letter: 'E', source: 'agent', evidence: 'Tracked in PAY-42.', at: key('PAY-42') }]),
+    );
+  });
+
   it('rejects stored records that fail validation', async () => {
     const { kv, deps } = await setup();
     kv.data.set(`series:${seriesId}`, { id: seriesId });

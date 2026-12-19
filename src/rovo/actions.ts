@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { agentApply, agentCart, agentExplain, agentHistory, agentPrepare, type AgentAnswer, type AgentDeps } from '../shell/agent';
+import { agentApply, agentCart, agentExplain, agentFindMatches, agentHistory, agentPrepare, type AgentAnswer, type AgentDeps } from '../shell/agent';
 import { ForgeJira, userRequester } from '../shell/jira';
 import { KvsStore } from '../shell/store';
 import { issueKeySchema } from '../shell/schemas';
@@ -63,6 +63,12 @@ export const explainTicket = (payload: unknown, context: unknown): Promise<Agent
   run(payload, context, ({ deps, viewed }) => {
     const ticket = keyText.safeParse(inputs.parse(payload).ticketKey);
     return ticket.success ? agentExplain(deps, viewed, ticket.data) : Promise.resolve({ error: 'Give a ticket key, such as TD-133.' });
+  });
+
+export const findMatches = (payload: unknown, context: unknown): Promise<AgentAnswer> =>
+  run(payload, context, ({ deps, viewed }) => {
+    const ticket = keyText.safeParse(inputs.parse(payload).ticketKey);
+    return ticket.success ? agentFindMatches(deps, viewed, ticket.data) : Promise.resolve({ error: 'Give a ticket key, such as TD-133.' });
   });
 
 export const prepareDecisions = (payload: unknown, context: unknown): Promise<AgentAnswer> =>

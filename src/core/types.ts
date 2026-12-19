@@ -79,7 +79,10 @@ export type Signal =
 
 export type RollOver = { readonly kind: 'roll-over' };
 export type Stay = { readonly kind: 'stay' };
-export type ReviewerReason = { readonly letter: MustieLetter; readonly source: 'reviewer' };
+export type ReviewerReason =
+  | { readonly letter: 'M' | 'U' | 'T' | 'I'; readonly source: 'reviewer' }
+  | { readonly letter: 'S'; readonly source: 'reviewer'; readonly by?: IssueKey }
+  | { readonly letter: 'E'; readonly source: 'reviewer'; readonly at?: IssueKey };
 export type WeedReason = Signal | ReviewerReason;
 
 export type Weed = { readonly kind: 'weed'; readonly reason: WeedReason };

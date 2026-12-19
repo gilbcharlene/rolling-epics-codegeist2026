@@ -1,8 +1,10 @@
 import { parseDecisions, previewText, type PreviewLine } from '../core/agent';
 import { choiceLabels, choiceOf } from '../core/cartview';
 import { periodState } from '../core/history';
-import { assertNever, mustieNames, type IssueKey } from '../core/types';
+import { matchJql, matchTerms, rankMatches } from '../core/matches';
+import { assertNever, mustieNames, type IssueKey, type WeedReason } from '../core/types';
 import { seriesDetail } from './history';
+import { projectKeyOf } from './mapping';
 import type { StoredSeries } from './ports';
 import { locate, panelView, planChoices, runChoicePlan, type UiDeps } from './ui';
 
@@ -102,6 +104,72 @@ export const agentExplain = async (deps: AgentDeps, viewed: IssueKey, ticket: st
   };
 };
 
+const previewReason = (reason: WeedReason): string => {
+  if (reason.source === 'reviewer') {
+    if (reason.letter === 'S' && reason.by !== undefined) {
+      return `Superseded by ${reason.by} (your call)`;
+    }
+    if (reason.letter === 'E' && reason.at !== undefined) {
+      return `Elsewhere: ${reason.at} (your call)`;
+    }
+    return `${mustieNames[reason.letter]} (your call)`;
+  }
+  return mustieNames[reason.letter];
+};
+
+const maxLinkedLookups = 25;
+const maxSearchCandidates = 30;
+
+export const agentFindMatches = async (deps: AgentDeps, viewed: IssueKey, ticket: IssueKey): Promise<AgentAnswer> => {
+  const epic = await cartEpic(deps, viewed);
+  if (epic === null) {
+    return notRolling(viewed);
+  }
+  const located = await locate(deps.store, epic);
+  const cartItems = located?.period.cart?.items ?? [];
+  const item = cartItems.find((each) => each.key === ticket);
+  const visible = item === undefined ? undefined : (await deps.jira.statuses([item.key])).get(item.key);
+  if (item === undefined || visible === undefined) {
+    return { error: `${ticket} isn't in the Weeding Cart for ${epic}.` };
+  }
+  const [detail] = await deps.jira.issues([ticket], deps.timeZone);
+  if (detail === undefined) {
+    return { error: `${ticket} isn't in the Weeding Cart for ${epic}.` };
+  }
+  const linkedKeys = detail.links.slice(0, maxLinkedLookups);
+  const jql = matchJql(ticket, matchTerms(detail.summary));
+  const [linkedHits, searchHits] = await Promise.all([
+    linkedKeys.length === 0 ? Promise.resolve([]) : deps.jira.searchRelated(`key in (${linkedKeys.join(', ')})`, maxLinkedLookups),
+    jql === null ? Promise.resolve([]) : deps.jira.searchRelated(jql, maxSearchCandidates),
+  ]);
+  const cartKeys = new Set(cartItems.map((each) => each.key));
+  const ranked = rankMatches(
+    { key: ticket, project: projectKeyOf(ticket), summary: detail.summary, links: detail.links },
+    [...linkedHits, ...searchHits],
+    cartKeys,
+  );
+  return {
+    key: ticket,
+    url: ticketUrl(deps, ticket),
+    summary: detail.summary,
+    weedingCartUrl: cartUrl(deps, epic),
+    matches: ranked.map((match) => ({
+      key: match.key,
+      url: ticketUrl(deps, match.key),
+      project: match.project,
+      summary: match.summary,
+      status: match.status,
+      issueType: match.issueType,
+      updated: match.updated.slice(0, 10),
+      scope: match.scope,
+      alreadyLinked: match.alreadyLinked,
+      matchedTerms: [...match.matchedTerms],
+    })),
+    ...(ranked.length === 0 ? { message: 'No similar or linked tickets found across projects you can view.' } : {}),
+    note: 'To weed and link a match, call prepare-decisions with KEY=weed-superseded:TARGET or KEY=weed-elsewhere:TARGET.',
+  };
+};
+
 export const agentPrepare = async (deps: AgentDeps, viewed: IssueKey, decisions: string): Promise<AgentAnswer> => {
   const parsed = parseDecisions(decisions);
   if (parsed.kind === 'invalid') {
@@ -124,10 +192,15 @@ export const agentPrepare = async (deps: AgentDeps, viewed: IssueKey, decisions:
   }
   const located = await locate(deps.store, epic);
   const items = located?.period.cart?.items ?? [];
-  const visible = new Set<string>((await deps.jira.statuses(plan.requests.map((request) => request.key))).keys());
+  const targets = [...new Set(parsed.pairs.flatMap((pair) => (pair.target === undefined ? [] : [pair.target])))];
+  const visible = new Set<string>((await deps.jira.statuses([...plan.requests.map((request) => request.key), ...targets])).keys());
   const hidden = parsed.pairs.filter((pair) => !visible.has(pair.key));
   if (hidden.length > 0) {
     return { error: `${hidden.map((pair) => pair.key).join(', ')} isn't in the Weeding Cart.` };
+  }
+  const missingTargets = targets.filter((target) => !visible.has(target));
+  if (missingTargets.length > 0) {
+    return { error: `${missingTargets.join(', ')} wasn't found or you can't view it.` };
   }
   const view = await panelView(deps, epic, deps.siteUrl);
   const nextName = view.kind === 'rolling' ? (view.cart?.next ?? null) : null;
@@ -137,7 +210,7 @@ export const agentPrepare = async (deps: AgentDeps, viewed: IssueKey, decisions:
       key: request.key,
       summary: item?.summary ?? '',
       choice: choiceOf(request.decision),
-      reason: request.decision.kind === 'weed' ? `${mustieNames[request.decision.reason.letter]}${request.decision.reason.source === 'reviewer' ? ' (your call)' : ''}` : null,
+      reason: request.decision.kind === 'weed' ? previewReason(request.decision.reason) : null,
       nextName,
     };
   });

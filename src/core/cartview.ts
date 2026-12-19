@@ -118,10 +118,22 @@ export const reviewWindow = (cadence: Cadence, period: PeriodRecord, reviewDays:
   return { closes, closesOn: formatDay(closes), daysLeft: Math.max(0, closes - today) };
 };
 
-export const requestFor = (item: CartItem, draft: DraftChoice): DecisionRequest | null => {
+export const requestFor = (item: CartItem, draft: DraftChoice, target?: IssueKey): DecisionRequest | null => {
   const letter = reviewerLetter(draft);
   if (letter !== null) {
+    if (target !== undefined) {
+      if (letter === 'S') {
+        return { key: item.key, decision: { kind: 'weed', reason: { letter: 'S', source: 'reviewer', by: target } } };
+      }
+      if (letter === 'E') {
+        return { key: item.key, decision: { kind: 'weed', reason: { letter: 'E', source: 'reviewer', at: target } } };
+      }
+      return null;
+    }
     return { key: item.key, decision: { kind: 'weed', reason: { letter, source: 'reviewer' } } };
+  }
+  if (target !== undefined) {
+    return null;
   }
   const choice = baseChoice(draft);
   switch (choice) {

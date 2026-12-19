@@ -1,7 +1,7 @@
 import { choiceLabels, type Choice, type DraftChoice } from './cartview';
-import { mustieLetters, mustieNames } from './types';
+import { mustieLetters, mustieNames, toIssueKey, type IssueKey } from './types';
 
-export type DecisionPair = { readonly key: string; readonly choice: DraftChoice };
+export type DecisionPair = { readonly key: string; readonly choice: DraftChoice; readonly target?: IssueKey };
 
 export type ParsedDecisions =
   | { readonly kind: 'parsed'; readonly pairs: readonly DecisionPair[] }
@@ -16,19 +16,41 @@ const choiceWords: Readonly<Record<string, Choice>> = {
   keep: 'stay',
 };
 
-const draftOf = (words: string): DraftChoice | undefined => {
+type ParsedDraft = { readonly choice: DraftChoice; readonly target?: IssueKey };
+
+const targetPattern = /^([a-z]+)(?:[\s:-]+([a-z0-9_]+-[a-z0-9]+))?$/;
+
+const draftOf = (words: string): ParsedDraft | 'bad-target' | undefined => {
   const plain = choiceWords[words];
   if (plain !== undefined) {
-    return plain;
+    return { choice: plain };
   }
-  const match = /^weed[\s-]+(?:as\s+)?([a-z]+)$/.exec(words);
-  const letter = mustieLetters.find((each) => mustieNames[each].toLowerCase() === match?.[1]);
-  return letter === undefined ? undefined : `weed:${letter}`;
+  const match = /^weed[\s-]+(?:as\s+)?(.+)$/.exec(words);
+  const tail = match?.[1] === undefined ? null : targetPattern.exec(match[1]);
+  if (tail === null) {
+    return undefined;
+  }
+  const letter = mustieLetters.find((each) => mustieNames[each].toLowerCase() === tail[1]);
+  if (letter === undefined) {
+    return undefined;
+  }
+  const choice: DraftChoice = `weed:${letter}`;
+  if (tail[2] === undefined) {
+    return { choice };
+  }
+  if (letter !== 'S' && letter !== 'E') {
+    return 'bad-target';
+  }
+  const target = toIssueKey(tail[2].toUpperCase());
+  return target === null ? 'bad-target' : { choice, target };
 };
 
 const keyPattern = /^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/;
 
 export const maxDecisions = 10;
+
+const samePair = (left: ParsedDraft, right: ParsedDraft): boolean =>
+  left.choice === right.choice && left.target === right.target;
 
 export const parseDecisions = (text: string): ParsedDecisions => {
   const parts = text
@@ -36,19 +58,24 @@ export const parseDecisions = (text: string): ParsedDecisions => {
     .map((part) => part.trim())
     .filter((part) => part !== '');
   const problems: string[] = [];
-  const pairs = new Map<string, DraftChoice>();
+  const pairs = new Map<string, ParsedDraft>();
   for (const part of parts) {
     const [rawKey = '', ...rest] = part.split(/[=:]/).map((each) => each.trim());
     const key = rawKey.toUpperCase();
-    const choice = draftOf(rest.join(' ').toLowerCase().replace(/\s+/g, ' '));
+    const parsed = draftOf(rest.join(' ').toLowerCase().replace(/\s+/g, ' '));
+    const existing = pairs.get(key);
     if (!keyPattern.test(key)) {
       problems.push(`"${part}" has no valid ticket key.`);
-    } else if (choice === undefined) {
+    } else if (parsed === 'bad-target') {
+      problems.push(`"${part}" can only link a valid ticket key for superseded or elsewhere.`);
+    } else if (parsed === undefined) {
       problems.push(`"${part}" needs weed, weed-<reason>, roll-over or stay.`);
-    } else if (pairs.has(key) && pairs.get(key) !== choice) {
+    } else if (parsed.target === key) {
+      problems.push(`${key} can't point to itself.`);
+    } else if (existing !== undefined && !samePair(existing, parsed)) {
       problems.push(`${key} has two different decisions.`);
     } else {
-      pairs.set(key, choice);
+      pairs.set(key, parsed);
     }
   }
   if (pairs.size === 0 && problems.length === 0) {
@@ -57,7 +84,12 @@ export const parseDecisions = (text: string): ParsedDecisions => {
   if (pairs.size > maxDecisions) {
     problems.push(`At most ${String(maxDecisions)} decisions at a time.`);
   }
-  return problems.length > 0 ? { kind: 'invalid', problems } : { kind: 'parsed', pairs: [...pairs].map(([key, choice]) => ({ key, choice })) };
+  return problems.length > 0
+    ? { kind: 'invalid', problems }
+    : {
+        kind: 'parsed',
+        pairs: [...pairs].map(([key, draft]) => ({ key, choice: draft.choice, ...(draft.target === undefined ? {} : { target: draft.target }) })),
+      };
 };
 
 export type PreviewLine = { readonly key: string; readonly summary: string; readonly choice: Choice; readonly reason: string | null; readonly nextName: string | null };

@@ -37,6 +37,7 @@ modules:
       actions:
         - get-cart
         - explain-ticket
+        - find-matches
         - prepare-decisions
         - apply-decisions
         - get-history
@@ -63,6 +64,17 @@ modules:
           type: string
           required: true
           description: Key of the ticket in the Weeding Cart.
+    - key: find-matches
+      name: Find matches
+      function: rovo-find-matches
+      actionVerb: GET
+      description: Finds linked and similar tickets across all projects the user can view, to check for duplicates (Superseded) or work tracked elsewhere (Elsewhere).
+      inputs:
+        ticketKey:
+          title: Ticket key
+          type: string
+          required: true
+          description: Key of the ticket in the Weeding Cart.
     - key: prepare-decisions
       name: Prepare decisions
       function: rovo-prepare
@@ -73,7 +85,7 @@ modules:
           title: Decisions
           type: string
           required: true
-          description: Comma-separated ticket=decision pairs, where decision is weed, weed-<reason>, roll-over or stay. Reason is misleading, ugly, superseded, trivial, irrelevant or elsewhere. Example TD-131=weed,TD-140=weed-irrelevant
+          description: Comma-separated ticket=decision pairs, where decision is weed, weed-<reason>, roll-over or stay. Reason is misleading, ugly, superseded, trivial, irrelevant or elsewhere. Superseded and elsewhere accept an optional target key, such as TD-131=weed-superseded:PAY-42 or TD-131=weed-elsewhere:OPS-9. Example TD-131=weed,TD-140=weed-irrelevant
     - key: apply-decisions
       name: Apply decisions
       function: rovo-apply
@@ -126,6 +138,8 @@ modules:
       handler: rovo/actions.getCart
     - key: rovo-explain
       handler: rovo/actions.explainTicket
+    - key: rovo-find-matches
+      handler: rovo/actions.findMatches
     - key: rovo-prepare
       handler: rovo/actions.prepareDecisions
     - key: rovo-apply

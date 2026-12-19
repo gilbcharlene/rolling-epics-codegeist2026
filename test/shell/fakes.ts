@@ -1,9 +1,11 @@
 import type { AdfDoc } from '../../src/core/adf';
+import type { MatchCandidate } from '../../src/core/matches';
+import { isoOfDay } from '../../src/core/period';
 import type { Child } from '../../src/core/record';
 import { toIssueKey, type IssueKey, type Ticket } from '../../src/core/types';
 import type { KeyValue } from '../../src/shell/store';
 import { JiraRequestError, type ClosePreference, type CloseResult, type EpicInfo, type IssueLinkKind, type IssueTypeRef, type JiraPort, type LlmPort, type NewIssue, type SeedPort } from '../../src/shell/ports';
-import { adfText } from '../../src/shell/mapping';
+import { adfText, projectKeyOf } from '../../src/shell/mapping';
 import { child } from '../core/fixtures';
 
 export const memoryKeyValue = (): KeyValue & { readonly data: Map<string, unknown> } => {
@@ -191,6 +193,41 @@ export class FakeJira implements JiraPort, SeedPort {
         }),
       ),
     );
+  }
+
+  readonly searchedJql: string[] = [];
+
+  searchRelated(jql: string, maxResults: number): Promise<readonly MatchCandidate[]> {
+    this.guard('searchRelated');
+    this.searchedJql.push(jql);
+    const excludeMatch = /key != ([A-Z][A-Z0-9_]*-[1-9][0-9]*)/.exec(jql);
+    const excluded = excludeMatch?.[1];
+    const terms = [...jql.matchAll(/summary ~ "([^"]+)"/g)].map((match) => (match[1] ?? '').toLowerCase());
+    const keyListMatch = /key in \(([^)]+)\)/.exec(jql);
+    const wantedKeys = keyListMatch?.[1] === undefined ? null : new Set(keyListMatch[1].split(',').map((each) => each.trim()));
+    const matches: MatchCandidate[] = [];
+    for (const found of this.issuesByKey.values()) {
+      const { ticket, parent, summary } = found;
+      if (this.hidden.has(ticket.key) || ticket.key === excluded) {
+        continue;
+      }
+      const keyHit = wantedKeys !== null && wantedKeys.has(ticket.key);
+      const summaryHit = terms.some((term) => summary.toLowerCase().includes(term));
+      if (!keyHit && !summaryHit) {
+        continue;
+      }
+      matches.push({
+        key: ticket.key,
+        project: projectKeyOf(ticket.key),
+        summary,
+        status: ticket.bucket === 'done' ? 'Done' : ticket.bucket === 'in-progress' ? 'In Progress' : 'To Do',
+        statusCategory: ticket.bucket,
+        issueType: ticket.issueType,
+        updated: `${isoOfDay(ticket.updated)}T00:00:00.000Z`,
+        parent,
+      });
+    }
+    return Promise.resolve(matches.slice(0, maxResults));
   }
 
   reopen(issue: IssueKey): Promise<'reopened' | 'not-done' | 'no-transition'> {

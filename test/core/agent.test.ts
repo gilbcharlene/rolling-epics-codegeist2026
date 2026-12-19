@@ -18,6 +18,27 @@ describe('parseDecisions', () => {
     expect(parseDecisions('TD-1=weed boring').kind).toBe('invalid');
   });
 
+  it('reads optional target keys for superseded and elsewhere only', () => {
+    expect(
+      parseDecisions('TD-1=weed-superseded:PAY-42, TD-2=weed-elsewhere-OPS-9, TD-3=weed as elsewhere doc-7, TD-4=weed-superseded pay-10'),
+    ).toEqual({
+      kind: 'parsed',
+      pairs: [
+        { key: 'TD-1', choice: 'weed:S', target: 'PAY-42' },
+        { key: 'TD-2', choice: 'weed:E', target: 'OPS-9' },
+        { key: 'TD-3', choice: 'weed:E', target: 'DOC-7' },
+        { key: 'TD-4', choice: 'weed:S', target: 'PAY-10' },
+      ],
+    });
+    expect(parseDecisions('TD-1=weed-trivial:PAY-42').kind).toBe('invalid');
+    expect(parseDecisions('TD-1=weed-superseded:nope').kind).toBe('invalid');
+    expect(parseDecisions('TD-1=weed-superseded:TD-1')).toEqual({ kind: 'invalid', problems: ["TD-1 can't point to itself."] });
+    expect(parseDecisions('TD-1=weed-superseded:PAY-42, TD-1=weed-superseded:PAY-43')).toEqual({
+      kind: 'invalid',
+      problems: ['TD-1 has two different decisions.'],
+    });
+  });
+
   it('reads back every well-formed list, whatever the spacing and case', () => {
     fc.assert(
       fc.property(fc.uniqueArray(keyArb, { minLength: 1, maxLength: maxDecisions }), fc.array(choiceArb, { minLength: maxDecisions, maxLength: maxDecisions }), (keys, choices) => {
