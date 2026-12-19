@@ -3,7 +3,7 @@ import { dayInZone } from '../core/period';
 import type { Child } from '../core/record';
 import { bucketOfStatusCategory, toIssueKey, type Day, type IssueKey, type Ticket } from '../core/types';
 
-export type FieldIds = { readonly sprint: string | null; readonly storyPoints: string | null };
+export type FieldIds = { readonly sprint: string | null; readonly storyPoints: readonly string[] };
 
 export const fieldListSchema = z.array(
   z.object({
@@ -15,8 +15,13 @@ export const fieldListSchema = z.array(
 
 export const fieldIdsOf = (fields: z.infer<typeof fieldListSchema>): FieldIds => ({
   sprint: fields.find((field) => field.schema?.custom === 'com.pyxis.greenhopper.jira:gh-sprint')?.id ?? null,
-  storyPoints:
-    fields.find((field) => ['story point estimate', 'story points'].includes(field.name.trim().toLowerCase()))?.id ?? null,
+  storyPoints: [
+    ...new Set(
+      fields
+        .filter((field) => ['story point estimate', 'story points'].includes(field.name.trim().toLowerCase()))
+        .map((field) => field.id),
+    ),
+  ],
 });
 
 export const baseFields = [
@@ -87,9 +92,11 @@ const activeSprintEnd = (value: unknown, timeZone: string): Day | null => {
 };
 
 const estimateOf = (fields: Readonly<Record<string, unknown>>, ids: FieldIds, seconds: number | null | undefined): number | null => {
-  const points = ids.storyPoints === null ? undefined : fields[ids.storyPoints];
-  if (typeof points === 'number') {
-    return points;
+  for (const id of ids.storyPoints) {
+    const points = fields[id];
+    if (typeof points === 'number') {
+      return points;
+    }
   }
   return seconds ?? null;
 };

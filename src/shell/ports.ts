@@ -57,6 +57,7 @@ export interface JiraPort {
   epicInfo(issue: IssueKey): Promise<EpicInfo>;
   rename(issue: IssueKey, summary: string): Promise<void>;
   doneStatuses(issue: IssueKey): Promise<readonly string[]>;
+  canEdit(issue: IssueKey): Promise<boolean>;
   statuses(keys: readonly IssueKey[]): Promise<ReadonlyMap<IssueKey, string>>;
   searchRelated(jql: string, maxResults: number): Promise<readonly MatchCandidate[]>;
   reopen(issue: IssueKey): Promise<'reopened' | 'not-done' | 'no-transition'>;

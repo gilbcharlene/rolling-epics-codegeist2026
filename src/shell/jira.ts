@@ -43,11 +43,22 @@ const transitionsSchema = z.object({
       name: z.string(),
       to: z.object({ name: z.string(), statusCategory: z.object({ key: z.string() }) }),
       fields: z
-        .record(z.string(), z.object({ allowedValues: z.array(z.object({ id: z.string(), name: z.string() })).optional() }))
+        .record(
+          z.string(),
+          z.object({
+            allowedValues: z.array(z.looseObject({ id: z.string().optional(), name: z.string().optional() })).optional(),
+          }),
+        )
         .optional(),
     }),
   ),
 });
+
+const editPermissionSchema = z.object({
+  permissions: z.object({ EDIT_ISSUES: z.object({ havePermission: z.boolean() }) }),
+});
+
+const maxEpicsLookup = 500;
 
 const wontDo = /won'?t\s*do/i;
 
@@ -128,9 +139,9 @@ export class ForgeJira implements JiraPort, SeedPort {
     return this.fieldIds;
   }
 
-  private async search(jql: string): Promise<{ readonly raws: readonly unknown[]; readonly ids: FieldIds }> {
+  private async search(jql: string, epic?: IssueKey): Promise<{ readonly raws: readonly unknown[]; readonly ids: FieldIds }> {
     const ids = await this.fields();
-    const fields = [...baseFields, ...(ids.sprint === null ? [] : [ids.sprint]), ...(ids.storyPoints === null ? [] : [ids.storyPoints])];
+    const fields = [...baseFields, ...(ids.sprint === null ? [] : [ids.sprint]), ...ids.storyPoints];
     const raws: unknown[] = [];
     let nextPageToken: string | undefined;
     do {
@@ -145,6 +156,9 @@ export class ForgeJira implements JiraPort, SeedPort {
       raws.push(...page.issues);
       nextPageToken = page.nextPageToken;
     } while (nextPageToken !== undefined && raws.length < maxChildren);
+    if (nextPageToken !== undefined) {
+      console.warn('children truncated', { ...(epic === undefined ? {} : { epic }), limit: maxChildren });
+    }
     return { raws, ids };
   }
 
@@ -152,12 +166,20 @@ export class ForgeJira implements JiraPort, SeedPort {
     if (epics.length === 0) {
       return [];
     }
-    const { raws, ids } = await this.search(`parent in (${epics.join(', ')}) ORDER BY Rank ASC`);
-    return raws.flatMap((raw) => {
-      const mapped = toTicket(raw, ids, timeZone);
-      const child = mapped === null ? null : toChild(mapped);
-      return child === null ? [] : [child];
-    });
+    const results = await Promise.all(epics.map((epic) => this.search(`parent = ${epic}`, epic)));
+    const seen = new Set<IssueKey>();
+    const children: Child[] = [];
+    for (const { raws, ids } of results) {
+      for (const raw of raws) {
+        const mapped = toTicket(raw, ids, timeZone);
+        const child = mapped === null ? null : toChild(mapped);
+        if (child !== null && !seen.has(child.key)) {
+          seen.add(child.key);
+          children.push(child);
+        }
+      }
+    }
+    return children;
   }
 
   async issues(keys: readonly IssueKey[], timeZone: string): Promise<readonly Ticket[]> {
@@ -172,18 +194,26 @@ export class ForgeJira implements JiraPort, SeedPort {
   }
 
   async findEpic(project: string, summary: string): Promise<IssueKey | null> {
-    const page = searchPageSchema.parse(
-      await this.call('find epic', route`/rest/api/3/search/jql`, 'POST', {
-        jql: `project = ${jqlString(project)} AND issuetype = Epic AND summary ~ ${jqlString(summary)} ORDER BY created DESC`,
-        fields: ['summary'],
-        maxResults: 20,
-      }),
-    );
-    const match = z
-      .array(z.object({ key: z.string(), fields: z.object({ summary: z.string() }) }))
-      .parse(page.issues)
-      .find((issue) => issue.fields.summary === summary);
-    return match === undefined ? null : toIssueKey(match.key);
+    let nextPageToken: string | undefined;
+    let scanned = 0;
+    do {
+      const page = searchPageSchema.parse(
+        await this.call('find epic', route`/rest/api/3/search/jql`, 'POST', {
+          jql: `project = ${jqlString(project)} AND issuetype = Epic ORDER BY created DESC`,
+          fields: ['summary'],
+          maxResults: 100,
+          ...(nextPageToken === undefined ? {} : { nextPageToken }),
+        }),
+      );
+      const issues = z.array(z.object({ key: z.string(), fields: z.object({ summary: z.string() }) })).parse(page.issues);
+      const match = issues.find((issue) => issue.fields.summary === summary);
+      if (match !== undefined) {
+        return toIssueKey(match.key);
+      }
+      scanned += issues.length;
+      nextPageToken = page.nextPageToken;
+    } while (nextPageToken !== undefined && scanned < maxEpicsLookup);
+    return null;
   }
 
   async createEpicFrom(from: IssueKey, summary: string): Promise<IssueKey> {
@@ -194,25 +224,37 @@ export class ForgeJira implements JiraPort, SeedPort {
         'GET',
       ),
     ).fields;
-    const fields = {
+    const base = {
       project: { id: source.project.id },
       issuetype: { id: source.issuetype.id },
       summary,
       ...(source.description === undefined || source.description === null ? {} : { description: source.description }),
+      ...(source.labels && source.labels.length > 0 ? { labels: source.labels } : {}),
+    };
+    const optional = {
       ...(source.assignee ? { assignee: { accountId: source.assignee.accountId } } : {}),
       ...(source.components && source.components.length > 0 ? { components: source.components.map(({ id }) => ({ id })) } : {}),
-      ...(source.labels && source.labels.length > 0 ? { labels: source.labels } : {}),
       ...(source.fixVersions && source.fixVersions.length > 0 ? { fixVersions: source.fixVersions.map(({ id }) => ({ id })) } : {}),
     };
     const reporter = source.reporter ? { reporter: { accountId: source.reporter.accountId } } : {};
+    const attempts = [{ ...base, ...optional, ...reporter }, { ...base, ...optional }, base];
     let created: unknown;
-    try {
-      created = await this.call('create epic', route`/rest/api/3/issue`, 'POST', { fields: { ...fields, ...reporter } });
-    } catch (error) {
-      if (!(error instanceof JiraRequestError) || error.status !== 400 || source.reporter === null || source.reporter === undefined) {
-        throw error;
+    let lastError: JiraRequestError | undefined;
+    for (let index = 0; index < attempts.length; index += 1) {
+      const fields = attempts[index];
+      try {
+        created = await this.call('create epic', route`/rest/api/3/issue`, 'POST', { fields });
+        lastError = undefined;
+        break;
+      } catch (error) {
+        if (!(error instanceof JiraRequestError) || error.status !== 400 || index === attempts.length - 1) {
+          throw error;
+        }
+        lastError = error;
       }
-      created = await this.call('create epic', route`/rest/api/3/issue`, 'POST', { fields });
+    }
+    if (lastError !== undefined) {
+      throw lastError;
     }
     const key = toIssueKey(createdSchema.parse(created).key);
     if (key === null) {
@@ -246,6 +288,18 @@ export class ForgeJira implements JiraPort, SeedPort {
       await this.call('transitions', route`/rest/api/3/issue/${issue}/transitions`, 'GET'),
     );
     return [...new Set(transitions.filter((each) => each.to.statusCategory.key === 'done').map((each) => each.to.name))];
+  }
+
+  async canEdit(issue: IssueKey): Promise<boolean> {
+    try {
+      const raw = await this.call('permissions', route`/rest/api/3/mypermissions?issueKey=${issue}&permissions=EDIT_ISSUES`, 'GET');
+      return editPermissionSchema.parse(raw).permissions.EDIT_ISSUES.havePermission;
+    } catch (error) {
+      if (error instanceof JiraRequestError && (error.status === 403 || error.status === 404)) {
+        return false;
+      }
+      throw error;
+    }
   }
 
   async epicInfo(issue: IssueKey): Promise<EpicInfo> {
@@ -422,10 +476,14 @@ export class ForgeJira implements JiraPort, SeedPort {
     if (chosen === undefined) {
       return 'no-transition';
     }
-    const resolution = preferWontDo ? chosen.fields?.['resolution']?.allowedValues?.find((value) => wontDo.test(value.name)) : undefined;
+    const resolution = preferWontDo
+      ? chosen.fields?.['resolution']?.allowedValues?.find(
+          (value) => typeof value.id === 'string' && typeof value.name === 'string' && wontDo.test(value.name),
+        )
+      : undefined;
     await this.call('transition', route`/rest/api/3/issue/${issue}/transitions`, 'POST', {
       transition: { id: chosen.id },
-      ...(resolution === undefined ? {} : { fields: { resolution: { id: resolution.id } } }),
+      ...(resolution?.id === undefined ? {} : { fields: { resolution: { id: resolution.id } } }),
     });
     return 'closed';
   }

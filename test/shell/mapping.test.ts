@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { dayOf } from '../../src/core/period';
 import { adfText, fieldIdsOf, toChild, toTicket } from '../../src/shell/mapping';
 
-const ids = { sprint: 'customfield_10020', storyPoints: 'customfield_10016' };
+const ids = { sprint: 'customfield_10020', storyPoints: ['customfield_10016'] };
 
 const raw = {
   key: 'TD-131',
@@ -80,15 +80,22 @@ describe('mapping Jira issues', () => {
     expect(toTicket({ ...raw, fields: { ...raw.fields, created: 'yesterday' } }, ids, 'UTC')).toBeNull();
   });
 
-  it('finds the sprint and story point fields', () => {
+  it('finds the sprint and all story point fields', () => {
     expect(
       fieldIdsOf([
         { id: 'customfield_10020', name: 'Sprint', schema: { custom: 'com.pyxis.greenhopper.jira:gh-sprint' } },
         { id: 'customfield_10016', name: 'Story point estimate' },
+        { id: 'customfield_10028', name: 'Story Points' },
         { id: 'summary', name: 'Summary' },
       ]),
-    ).toEqual(ids);
-    expect(fieldIdsOf([])).toEqual({ sprint: null, storyPoints: null });
+    ).toEqual({ sprint: 'customfield_10020', storyPoints: ['customfield_10016', 'customfield_10028'] });
+    expect(fieldIdsOf([])).toEqual({ sprint: null, storyPoints: [] });
+    const mapped = toTicket(
+      { key: 'TD-10', fields: { ...raw.fields, customfield_10016: null, customfield_10028: 8, timeoriginalestimate: 3600 } },
+      { sprint: 'customfield_10020', storyPoints: ['customfield_10016', 'customfield_10028'] },
+      'UTC',
+    );
+    expect(mapped?.ticket.estimate).toBe(8);
   });
 
   it('flattens ADF to text', () => {

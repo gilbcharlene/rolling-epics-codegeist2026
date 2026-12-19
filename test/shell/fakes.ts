@@ -178,6 +178,13 @@ export class FakeJira implements JiraPort, SeedPort {
     return Promise.resolve(['Done', "Won't Do"]);
   }
 
+  readonly readOnly = new Set<IssueKey>();
+
+  canEdit(issue: IssueKey): Promise<boolean> {
+    this.guard('canEdit');
+    return Promise.resolve(!this.readOnly.has(issue));
+  }
+
   readonly hidden = new Set<IssueKey>();
 
   statuses(keys: readonly IssueKey[]): Promise<ReadonlyMap<IssueKey, string>> {
