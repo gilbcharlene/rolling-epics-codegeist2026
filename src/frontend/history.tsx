@@ -62,10 +62,15 @@ const Report = ({ report, siteUrl, target, onRestore }: ReportProps) => {
       return;
     }
     setBusy(true);
-    const result = await onRestore(pending.key);
-    setBusy(false);
-    setPending(null);
-    setOutcome(result.kind === 'restored' ? { kind: 'restored', target: `${pending.key} is back in ${result.target}.` } : result);
+    try {
+      const result = await onRestore(pending.key);
+      setOutcome(result.kind === 'restored' ? { kind: 'restored', target: `${pending.key} is back in ${result.target}.` } : result);
+    } catch {
+      setOutcome({ kind: 'failed', message: "Couldn't restore this ticket. Try again." });
+    } finally {
+      setBusy(false);
+      setPending(null);
+    }
   };
 
   return (

@@ -92,11 +92,16 @@ const SetupFormView = ({ info, today }: { readonly info: Ready; readonly today: 
       return;
     }
     setSubmitting(true);
-    const response = makeRollingResultSchema.parse(await invoke('submitSetup', { form, closeStatus }));
-    setSubmitting(false);
-    setResult(response);
-    if (response.kind === 'rolling') {
-      void view.refresh().catch(() => undefined);
+    try {
+      const response = makeRollingResultSchema.parse(await invoke('submitSetup', { form, closeStatus }));
+      setResult(response);
+      if (response.kind === 'rolling') {
+        void view.refresh().catch(() => undefined);
+      }
+    } catch {
+      setResult({ kind: 'failed', message: "Couldn't make this epic rolling. Try again." });
+    } finally {
+      setSubmitting(false);
     }
   };
 

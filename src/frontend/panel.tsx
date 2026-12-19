@@ -26,6 +26,7 @@ import ForgeReconciler, {
   Tag,
   TagGroup,
   Text,
+  Tooltip,
 } from '@forge/react';
 import { useCallback, useEffect, useState } from 'react';
 import { z } from 'zod';
@@ -86,7 +87,7 @@ const WeedingCart = ({ view, cart, reload }: CartProps) => {
   const [bulk, setBulk] = useState<Choice>('roll-over');
   const [confirming, setConfirming] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
-  const [outcome, setOutcome] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const [outcome, setOutcome] = useState<{ kind: 'success' | 'error' | 'warning'; text: string } | null>(null);
 
   const open = cart.rows.filter((row) => row.applied === null);
   const shown = shownRows(cart.rows, filter);
@@ -137,12 +138,16 @@ const WeedingCart = ({ view, cart, reload }: CartProps) => {
     let failure: string | null = null;
     for (let start = 0; start < choices.length && failure === null; start += batchSize) {
       const batch = choices.slice(start, start + batchSize);
-      const result = applyResultSchema.parse(await invoke('applyCart', { choices: batch }));
-      if (result.kind === 'applied') {
-        applied += result.count;
-        setProgress({ done: applied, total: choices.length });
-      } else {
-        failure = result.kind === 'failed' ? result.message : `Couldn't apply ${result.problems.map((each) => each.key).join(', ')}.`;
+      try {
+        const result = applyResultSchema.parse(await invoke('applyCart', { choices: batch }));
+        if (result.kind === 'applied') {
+          applied += result.count;
+          setProgress({ done: applied, total: choices.length });
+        } else {
+          failure = result.kind === 'failed' ? result.message : `Couldn't apply ${result.problems.map((each) => each.key).join(', ')}.`;
+        }
+      } catch {
+        failure = "Couldn't reach Jira. Applied decisions are kept. Try again.";
       }
     }
     await reload();
@@ -171,7 +176,9 @@ const WeedingCart = ({ view, cart, reload }: CartProps) => {
           key: 'select',
           content:
             row.applied === null ? (
-              <Checkbox isChecked={selected.has(row.key)} onChange={() => { toggle(row.key); }} label="" id={`select-${row.key}`} />
+              <Tooltip content={`Select ${row.key}`}>
+                <Checkbox isChecked={selected.has(row.key)} onChange={() => { toggle(row.key); }} label="" id={`select-${row.key}`} />
+              </Tooltip>
             ) : (
               ''
             ),
@@ -302,8 +309,17 @@ const WeedingCart = ({ view, cart, reload }: CartProps) => {
             />
             <Button
               onClick={() => {
-                decide([...selected].map((key) => [key, bulk] as const));
+                const entries = [...selected].map((key) => [key, bulk] as const);
+                const skipped = entries.filter(([key, choice]) => {
+                  const row = cart.rows.find((each) => each.key === key);
+                  return row?.applied === null && !row.options.includes(choice);
+                }).length;
+                decide(entries);
                 setSelected(new Set());
+                if (skipped > 0) {
+                  const why = bulk === 'weed' ? 'pick a MUSTIE reason per row' : 'only in-progress tickets can stay';
+                  setOutcome({ kind: 'warning', text: `Skipped ${plural(skipped, 'ticket')}: ${why}.` });
+                }
               }}
             >
               Apply to selected
