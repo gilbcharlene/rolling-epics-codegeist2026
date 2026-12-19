@@ -188,3 +188,48 @@ export const evalRunResponseSchema = z.object({ dev: z.boolean(), run: evalRunSc
 export type EvalCaseResultView = z.infer<typeof evalCaseResultSchema>;
 export type EvalRunView = z.infer<typeof evalRunSchema>;
 export type EvalRunResponse = z.infer<typeof evalRunResponseSchema>;
+
+const eligibilityChoiceSchema = z.object({
+  issueType: z.enum(['Bug', 'Story', 'Task', 'Spike']),
+  maxAge: z.string().max(10),
+  maxUntouched: z.string().max(10),
+});
+
+export const settingsFormSchema = z.object({
+  ends: z.enum(['never', 'after', 'on']),
+  afterPeriods: z.string().max(10),
+  endDate: z.string().max(10),
+  reviewDays: z.string().max(10),
+  pattern: z.string().max(200),
+  ahead: z.enum(['0', '1', '2', '3', '4']),
+  closeStatus: z.string().max(200).nullable(),
+  eligibility: z.array(eligibilityChoiceSchema).max(10),
+});
+
+export const settingsViewSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('not-rolling') }),
+  z.object({
+    kind: z.literal('rolling'),
+    seriesId: z.string(),
+    cadence: z.string(),
+    today: z.string(),
+    stopped: z.boolean(),
+    closeStatuses: z.array(z.string()),
+    form: settingsFormSchema,
+  }),
+]);
+
+export const updateSettingsResultSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('saved'), aheadIncreased: z.boolean() }),
+  z.object({ kind: z.literal('invalid'), problems: z.array(z.string()) }),
+  z.object({ kind: z.literal('failed'), message: z.string() }),
+]);
+
+export const stopRollingResultSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('stopped') }),
+  z.object({ kind: z.literal('failed'), message: z.string() }),
+]);
+
+export type SettingsView = z.infer<typeof settingsViewSchema>;
+export type UpdateSettingsResult = z.infer<typeof updateSettingsResultSchema>;
+export type StopRollingResult = z.infer<typeof stopRollingResultSchema>;

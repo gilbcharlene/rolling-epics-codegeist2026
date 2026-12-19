@@ -123,6 +123,9 @@ const closeOps = (
 
 const planPeriod = (snapshot: RolloverSnapshot, period: PeriodRecord): readonly PlanOp[] => {
   const { config } = snapshot.record;
+  if (config.stopped) {
+    return [];
+  }
   const { cadence } = config.series;
   const end = periodRange(cadence, period.period).end;
   if (snapshot.today < end) {
@@ -160,7 +163,7 @@ const planPeriod = (snapshot: RolloverSnapshot, period: PeriodRecord): readonly 
 
 const aheadOps = (snapshot: RolloverSnapshot): readonly PlanOp[] => {
   const { config } = snapshot.record;
-  if (config.ahead === 0) {
+  if (config.stopped || config.ahead === 0) {
     return [];
   }
   const periods = snapshot.record.periods.toSorted((left, right) => left.period - right.period);

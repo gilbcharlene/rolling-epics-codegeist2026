@@ -2,9 +2,10 @@ import { planApply, type DecisionRequest } from '../core/apply';
 import { cartRow, requestFor, reviewWindow, type DraftChoice } from '../core/cartview';
 import { epicName, formatDay, isoOfDay, nextPeriod, periodLabel, periodRange } from '../core/period';
 import { hasMilestone, periodRecord, startSeries, type PeriodRecord, type PlanOp, type RollingConfig, type SeriesRecord } from '../core/record';
+import { readSettings, settingsFormOf, settingsProblemText, type SettingsForm } from '../core/settings';
 import { problemText, readSetup, repeatsOptions, type SetupForm } from '../core/setup';
 import type { IssueKey } from '../core/types';
-import type { ApplyResultView, MakeRollingResult, PanelView, SetupInfo } from '../shared/views';
+import type { ApplyResultView, MakeRollingResult, PanelView, SettingsView, SetupInfo, StopRollingResult, UpdateSettingsResult } from '../shared/views';
 import { executePlan } from './execute';
 import { JiraRequestError, RateLimitedError, type JiraPort, type StorePort, type StoredSeries } from './ports';
 import { showPanelOn } from './panel';
@@ -87,6 +88,7 @@ export const makeRolling = async (deps: UiDeps, input: MakeRollingInput): Promis
       reviewDays: setup.reviewDays,
       closeStatus: input.closeStatus,
       ahead: setup.ahead,
+      stopped: false,
       reporter: info.reporter ?? input.approver,
       overrides: {},
     };
@@ -207,4 +209,72 @@ export const runChoicePlan = async (deps: UiDeps, series: StoredSeries, ops: rea
 export const applyChoices = async (deps: UiDeps, epic: IssueKey, approver: string, choices: readonly ChoiceRequest[]): Promise<ApplyResultView> => {
   const plan = await planChoices(deps, epic, approver, choices);
   return plan.kind === 'planned' ? runChoicePlan(deps, plan.series, plan.ops, plan.requests.length) : plan;
+};
+
+export const settingsView = async (deps: UiDeps, epic: IssueKey): Promise<SettingsView> => {
+  const located = await locate(deps.store, epic);
+  if (located === null) {
+    return { kind: 'not-rolling' };
+  }
+  const { series } = located;
+  const closeStatuses = await deps.jira.doneStatuses(epic);
+  return {
+    kind: 'rolling',
+    seriesId: series.id,
+    cadence: cadenceText(series.record.config),
+    today: isoOfDay(todayIn(series.timeZone, deps.now)),
+    stopped: series.record.config.stopped,
+    closeStatuses: [...closeStatuses],
+    form: (({ eligibility, ...rest }) => ({ ...rest, eligibility: [...eligibility] }))(settingsFormOf(series.record.config)),
+  };
+};
+
+export const updateSettings = async (deps: UiDeps, epic: IssueKey, form: SettingsForm): Promise<UpdateSettingsResult> => {
+  const located = await locate(deps.store, epic);
+  if (located === null) {
+    return { kind: 'failed', message: 'This epic is not rolling.' };
+  }
+  try {
+    if (!(await deps.jira.canEdit(epic))) {
+      return { kind: 'failed', message: "You don't have permission to change this epic." };
+    }
+    const { series } = located;
+    const today = todayIn(series.timeZone, deps.now);
+    const result = readSettings(form, series.record.config, today);
+    if (result.kind === 'invalid') {
+      return { kind: 'invalid', problems: result.problems.map((problem) => settingsProblemText[problem]) };
+    }
+    const previousAhead = series.record.config.ahead;
+    const config: RollingConfig = {
+      ...series.record.config,
+      series: { ...series.record.config.series, ends: result.ends },
+      reviewDays: result.reviewDays,
+      pattern: result.pattern,
+      ahead: result.ahead,
+      closeStatus: result.closeStatus,
+      overrides: result.overrides,
+    };
+    await deps.store.save({ ...series, record: { ...series.record, config } });
+    return { kind: 'saved', aheadIncreased: !config.stopped && result.ahead > previousAhead };
+  } catch (error) {
+    return { kind: 'failed', message: messageOf(error) };
+  }
+};
+
+export const stopRolling = async (deps: UiDeps, epic: IssueKey): Promise<StopRollingResult> => {
+  const located = await locate(deps.store, epic);
+  if (located === null) {
+    return { kind: 'failed', message: 'This epic is not rolling.' };
+  }
+  try {
+    if (!(await deps.jira.canEdit(epic))) {
+      return { kind: 'failed', message: "You don't have permission to change this epic." };
+    }
+    const { series } = located;
+    const config: RollingConfig = { ...series.record.config, stopped: true };
+    await deps.store.save({ ...series, record: { ...series.record, config } });
+    return { kind: 'stopped' };
+  } catch (error) {
+    return { kind: 'failed', message: messageOf(error) };
+  }
 };

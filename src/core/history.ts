@@ -33,11 +33,17 @@ export const currentPeriod = (record: SeriesRecord): PeriodRecord | undefined =>
   latestPeriod(record);
 
 export const hasEnded = (record: SeriesRecord): boolean => {
+  if (record.config.stopped) {
+    return true;
+  }
   const latest = latestPeriod(record);
   return latest === undefined || (hasMilestone(latest, 'closed') && nextPeriod(record.config.series, latest.period) === null);
 };
 
 export const reviewStatus = (record: SeriesRecord, today: Day): ReviewStatus => {
+  if (record.config.stopped) {
+    return { kind: 'ended' };
+  }
   const { cadence } = record.config.series;
   const inReview = record.periods.find((period) => periodState(period) === 'review');
   if (inReview !== undefined) {

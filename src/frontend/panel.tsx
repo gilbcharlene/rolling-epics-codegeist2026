@@ -48,6 +48,7 @@ import {
 import { mustieNames } from '../core/types';
 import { applyResultSchema, historyResponseSchema, panelResponseSchema, type HistoryResponse, type PanelView } from '../shared/views';
 import { SeriesHistory } from './history';
+import { SettingsTab } from './settings';
 
 type Rolling = Extract<PanelView, { kind: 'rolling' }>;
 type CartView = NonNullable<Rolling['cart']>;
@@ -471,6 +472,7 @@ const App = () => {
         <TabList>
           <Tab>Weeding Cart</Tab>
           <Tab>History</Tab>
+          <Tab>Settings</Tab>
         </TabList>
         <TabPanel>
           <Box xcss={{ paddingBlock: 'space.200', width: '100%' }}>
@@ -488,6 +490,9 @@ const App = () => {
         </TabPanel>
         <TabPanel>
           <Box xcss={{ paddingBlock: 'space.200', width: '100%' }}>{tab === 1 ? <HistoryTab /> : null}</Box>
+        </TabPanel>
+        <TabPanel>
+          <Box xcss={{ paddingBlock: 'space.200', width: '100%' }}>{tab === 2 ? <SettingsTab onChanged={reload} /> : null}</Box>
         </TabPanel>
       </Tabs>
       {demo ? <DemoControls rolling dev={dev} reload={reload} /> : null}

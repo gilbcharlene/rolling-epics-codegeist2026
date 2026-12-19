@@ -36,6 +36,7 @@ export type RollingConfig = {
   readonly reviewDays: PositiveInt;
   readonly closeStatus: string | null;
   readonly ahead: PlanAhead;
+  readonly stopped: boolean;
   readonly reporter: string;
   readonly overrides: FormulaOverrides;
 };

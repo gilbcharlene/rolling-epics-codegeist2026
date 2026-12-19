@@ -82,6 +82,7 @@ export const devMakeRolling = async (context: DevContext) => {
     reviewDays: 14 as PositiveInt,
     closeStatus: null,
     ahead: 0,
+    stopped: false,
     reporter: fields.reporter?.accountId ?? '',
     overrides: {},
   };

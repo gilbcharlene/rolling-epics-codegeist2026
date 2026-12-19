@@ -7,7 +7,7 @@ import type { IssueKey } from '../../src/core/types';
 import type { StoredSeries } from '../../src/shell/ports';
 import { runRollover } from '../../src/shell/rollover';
 import { KvsStore } from '../../src/shell/store';
-import { applyChoices, makeRolling, panelView, setupInfo, type UiDeps } from '../../src/shell/ui';
+import { applyChoices, makeRolling, panelView, settingsView, setupInfo, stopRolling, updateSettings, type UiDeps } from '../../src/shell/ui';
 import { child, epicKey, key, seriesRecord } from '../core/fixtures';
 import { FakeJira, fixedLlm, memoryKeyValue } from './fakes';
 
@@ -155,5 +155,64 @@ describe('the Weeding Cart panel', () => {
     expect(result).toMatchObject({ kind: 'failed' });
     const view = await panelView(deps(utc(2027, 1, 5)), epicKey, siteUrl);
     expect(view.kind === 'rolling' ? view.cart?.rows.find((row) => row.key === 'TD-1')?.applied : null).toBe('roll-over');
+  });
+});
+
+describe('settings and stop rolling', () => {
+  it('loads and saves editable settings including eligibility overrides and requires edit permission', async () => {
+    const { jira, store, deps } = await rolledOver();
+    const now = deps(utc(2027, 1, 5));
+    const loaded = await settingsView(now, epicKey);
+    expect(loaded.kind).toBe('rolling');
+    if (loaded.kind !== 'rolling') {
+      return;
+    }
+    const updatedForm = {
+      ...loaded.form,
+      reviewDays: '21',
+      ahead: '2' as const,
+      eligibility: loaded.form.eligibility.map((row) => (row.issueType === 'Bug' ? { ...row, maxUntouched: '3' } : row)),
+    };
+    jira.readOnly.add(epicKey);
+    expect(await updateSettings(now, epicKey, updatedForm)).toEqual({
+      kind: 'failed',
+      message: "You don't have permission to change this epic.",
+    });
+    jira.readOnly.delete(epicKey);
+    expect(await updateSettings(now, epicKey, updatedForm)).toEqual({ kind: 'saved', aheadIncreased: true });
+    const saved = await store.load(epicKey);
+    expect(saved?.record.config.reviewDays).toBe(21);
+    expect(saved?.record.config.ahead).toBe(2);
+    expect(saved?.record.config.overrides['bug']?.maxUntouched).toEqual({ kind: 'periods', periods: 3 });
+  });
+
+  it('rejects invalid settings without saving', async () => {
+    const { store, deps } = await rolledOver();
+    const now = deps(utc(2027, 1, 5));
+    const loaded = await settingsView(now, epicKey);
+    if (loaded.kind !== 'rolling') {
+      throw new Error('expected rolling');
+    }
+    expect(await updateSettings(now, epicKey, { ...loaded.form, pattern: 'no placeholder' })).toEqual({
+      kind: 'invalid',
+      problems: ['Include {period} in the name.'],
+    });
+    expect((await store.load(epicKey))?.record.config.pattern).toBe(defaultNamingPattern);
+  });
+
+  it('stops rolling only for users with edit permission and keeps history', async () => {
+    const { jira, store, deps } = await rolledOver();
+    const now = deps(utc(2027, 1, 5));
+    jira.readOnly.add(epicKey);
+    expect(await stopRolling(now, epicKey)).toEqual({
+      kind: 'failed',
+      message: "You don't have permission to change this epic.",
+    });
+    expect((await store.load(epicKey))?.record.config.stopped).toBe(false);
+    jira.readOnly.delete(epicKey);
+    expect(await stopRolling(now, epicKey)).toEqual({ kind: 'stopped' });
+    const saved = await store.load(epicKey);
+    expect(saved?.record.config.stopped).toBe(true);
+    expect(saved?.record.periods).toHaveLength(2);
   });
 });

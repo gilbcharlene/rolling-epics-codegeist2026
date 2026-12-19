@@ -207,6 +207,12 @@ describe('window close and the Weeding Report', () => {
     expect(planRollover(closed)).toEqual([]);
   });
 
+  it('does nothing once the series is stopped', () => {
+    const base = seriesRecord();
+    const stopped = { ...base, config: { ...base.config, stopped: true, ahead: 2 as const } };
+    expect(planRollover(snapshot(dayOf(2027, 2, 1), children, stopped))).toEqual([]);
+  });
+
   it('leaves open work in place when the series has ended', () => {
     const record = seriesRecord({ kind: 'after', periods: 1 as PositiveInt });
     const ops = planRollover(snapshot(dayOf(2027, 1, 20), children, record));

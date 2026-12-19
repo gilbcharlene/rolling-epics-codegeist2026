@@ -1,11 +1,11 @@
 import { Queue } from '@forge/events';
 import { z } from 'zod';
 import { toIssueKey, type IssueKey } from '../core/types';
-import { applyPayloadSchema, makeRollingPayloadSchema } from '../shared/views';
+import { applyPayloadSchema, makeRollingPayloadSchema, settingsFormSchema } from '../shared/views';
 import { ForgeJira, userRequester } from '../shell/jira';
 import { KvsStore } from '../shell/store';
 import { canUseDemoTools, isDevelopmentEnvironment } from './demo';
-import { applyChoices, makeRolling, panelView, setupInfo, type UiDeps } from '../shell/ui';
+import { applyChoices, locate, makeRolling, panelView, settingsView, setupInfo, stopRolling as stopSeries, updateSettings as saveSettings, type UiDeps } from '../shell/ui';
 
 export const uiContextSchema = z.object({
   accountId: z.string(),
@@ -59,3 +59,21 @@ export const getPanel = async (context: UiContext) => {
 
 export const applyCart = (context: UiContext, payload: unknown) =>
   applyChoices(depsFor(context), epicOf(context), context.accountId, applyPayloadSchema.parse(payload).choices);
+
+export const getSettings = (context: UiContext) => settingsView(depsFor(context), epicOf(context));
+
+export const updateSettings = async (context: UiContext, payload: unknown) => {
+  const form = settingsFormSchema.parse(payload);
+  const epic = epicOf(context);
+  const deps = depsFor(context);
+  const result = await saveSettings(deps, epic, form);
+  if (result.kind === 'saved' && result.aheadIncreased) {
+    const located = await locate(deps.store, epic);
+    if (located !== null) {
+      await rolloverQueue.push({ body: { seriesId: located.series.id } });
+    }
+  }
+  return result;
+};
+
+export const stopRolling = (context: UiContext) => stopSeries(depsFor(context), epicOf(context));

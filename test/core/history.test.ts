@@ -35,6 +35,13 @@ describe('review status', () => {
     expect(reviewText(reviewStatus(seriesRecord({ kind: 'never' }, [closedQ4, currentQ1]), dayOf(2027, 1, 20)))).toBe('Opens Apr 1, 2027');
   });
 
+  it('ends once stopped', () => {
+    const base = seriesRecord({ kind: 'never' }, [currentQ1]);
+    const stopped = { ...base, config: { ...base.config, stopped: true } };
+    expect(hasEnded(stopped)).toBe(true);
+    expect(reviewText(reviewStatus(stopped, dayOf(2027, 1, 20)))).toBe('Ended');
+  });
+
   it('ends once the last period closes', () => {
     const ended = seriesRecord({ kind: 'after', periods: 1 as PositiveInt }, [closedQ4]);
     expect(hasEnded(ended)).toBe(true);
