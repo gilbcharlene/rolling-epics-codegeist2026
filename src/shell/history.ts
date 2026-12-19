@@ -1,4 +1,4 @@
-import { mustieNames, type IssueKey, type PeriodIndex } from '../core/types';
+import { mustieLetters, mustieNames, type IssueKey, type PeriodIndex } from '../core/types';
 import { currentPeriod, endsText, hasEnded, latestPeriod, periodName, periodState, restorePlan, reviewStatus, reviewText, type StoredReport } from '../core/history';
 import { formatDay, periodLabel, periodRange } from '../core/period';
 import type { PeriodRecord } from '../core/record';
@@ -7,20 +7,26 @@ import type { StoredSeries } from './ports';
 import { todayIn } from './rollover';
 import { cadenceText, messageOf, type UiDeps } from './ui';
 
-const reportView = (stored: StoredReport, visible: ReadonlySet<string>): ReportView => ({
-  label: stored.report.label,
-  closedOn: formatDay(stored.report.closedOn),
-  finished: stored.report.finished.length,
-  rolledOver: stored.report.rolledOver.length,
-  weeded: stored.report.weeded.filter((line) => visible.has(line.key)).map((line) => ({
-    key: line.key,
-    summary: line.summary,
-    reason: mustieNames[line.reason.letter],
-    restored: stored.restored.includes(line.key),
-  })),
-  byReason: stored.report.byReason.map((each) => ({ name: mustieNames[each.letter], count: each.count })),
-  approvers: [...stored.report.approvers],
-});
+const reportView = (stored: StoredReport, visible: ReadonlySet<string>): ReportView => {
+  const visibleWeeded = stored.report.weeded.filter((line) => visible.has(line.key));
+  return {
+    label: stored.report.label,
+    closedOn: formatDay(stored.report.closedOn),
+    finished: stored.report.finished.length,
+    rolledOver: stored.report.rolledOver.length,
+    weeded: visibleWeeded.map((line) => ({
+      key: line.key,
+      summary: line.summary,
+      reason: mustieNames[line.reason.letter],
+      restored: stored.restored.includes(line.key),
+    })),
+    byReason: mustieLetters
+      .map((letter) => ({ letter, count: visibleWeeded.filter((line) => line.reason.letter === letter).length }))
+      .filter((each) => each.count > 0)
+      .map((each) => ({ name: mustieNames[each.letter], count: each.count })),
+    approvers: [...stored.report.approvers],
+  };
+};
 
 const noteOf = (series: StoredSeries, period: PeriodRecord, now: number): string => {
   const { record } = series;
@@ -93,14 +99,12 @@ const rowOf = (series: StoredSeries, now: number): SeriesRowView | null => {
 };
 
 export const projectSeries = async (deps: UiDeps, project: string, siteUrl: string): Promise<ProjectSeriesView> => {
-  const rows: SeriesRowView[] = [];
-  for (const id of await deps.store.seriesIds()) {
-    const series = await deps.store.load(id);
+  const ids = await deps.store.seriesIds();
+  const loaded = await Promise.all(ids.map((id) => deps.store.load(id)));
+  const rows = loaded.flatMap((series) => {
     const row = series !== null && seriesInProject(series, project) ? rowOf(series, deps.now) : null;
-    if (row !== null) {
-      rows.push(row);
-    }
-  }
+    return row === null ? [] : [row];
+  });
   return { siteUrl, dev: false, demo: false, rows: rows.toSorted((left, right) => left.name.localeCompare(right.name)) };
 };
 
@@ -131,10 +135,16 @@ export const restoreTicket = async (
     if (reopened === 'no-transition') {
       return { kind: 'failed', message: `${key} has no transition out of Done.` };
     }
+    const journalId = `restore:${series.id}:${String(period)}:${key}`;
     await deps.jira.removeLabel(key, plan.label);
     await deps.jira.setParent(key, plan.target);
-    await deps.jira.comment(key, plan.comment);
+    const journal = await deps.store.journal(journalId);
+    if (!journal.has('comment')) {
+      await deps.jira.comment(key, plan.comment);
+      await deps.store.addToJournal(journalId, 'comment');
+    }
     await deps.store.saveReport(series.id, { ...stored, restored: [...stored.restored, key] });
+    await deps.store.clearJournal(journalId);
     return { kind: 'restored', target: plan.targetName };
   } catch (error) {
     return { kind: 'failed', message: messageOf(error) };

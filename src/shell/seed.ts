@@ -54,7 +54,11 @@ const finish = async (
   );
 };
 
-const unfinishedSeed = async (jira: SeedJira, store: StorePort, project: string): Promise<{ readonly epic: IssueKey; readonly keyOf: ReadonlyMap<string, IssueKey>; readonly current: ReadonlyMap<IssueKey, Current> } | null> => {
+const unfinishedSeed = async (
+  jira: SeedJira,
+  store: StorePort,
+  project: string,
+): Promise<{ readonly epic: IssueKey; readonly keyOf: Map<string, IssueKey>; readonly current: ReadonlyMap<IssueKey, Current> } | null> => {
   const epic = await jira.findEpic(project, seedEpicSummary);
   if (epic === null || (await store.seriesForEpic(epic)) !== null) {
     return null;
@@ -64,9 +68,6 @@ const unfinishedSeed = async (jira: SeedJira, store: StorePort, project: string)
     const child = children.find((each) => each.summary === seed.summary);
     return child === undefined ? [] : [[seed.ref, child.key] as const];
   }));
-  if (keyOf.size !== seedTickets.length) {
-    return null;
-  }
   return { epic, keyOf, current: new Map(children.map((child) => [child.key, { bucket: child.bucket, duplicates: child.duplicates }] as const)) };
 };
 
@@ -76,35 +77,49 @@ export const seedBacklog = async (jira: SeedJira, store: StorePort, project: str
   if (epicType === undefined) {
     return { kind: 'failed', message: `${project} has no Epic work type.` };
   }
-  const missing = seedTickets.filter((seed) => typeFor(types, seed.type) === undefined);
-  if (missing.length > 0) {
+  const missingTypes = seedTickets.filter((seed) => typeFor(types, seed.type) === undefined);
+  if (missingTypes.length > 0) {
     return { kind: 'failed', message: `${project} has no Task work type.` };
   }
   const resumed = await unfinishedSeed(jira, store, project);
+  let epic: IssueKey;
+  let keyOf: Map<string, IssueKey>;
+  let current: ReadonlyMap<IssueKey, Current>;
+  let toCreate = seedTickets;
   if (resumed !== null) {
-    await finish(jira, store, resumed.keyOf, resumed.current, today);
-    return { kind: 'seeded', epic: resumed.epic, count: resumed.keyOf.size };
+    epic = resumed.epic;
+    keyOf = resumed.keyOf;
+    current = resumed.current;
+    toCreate = seedTickets.filter((seed) => !keyOf.has(seed.ref));
+  } else {
+    const [createdEpic] = await jira.createIssues([
+      { project, typeId: epicType.id, summary: seedEpicSummary, description: adfOf(seedEpicDescription), priority: null, parent: null },
+    ]);
+    if (createdEpic === undefined) {
+      return { kind: 'failed', message: 'The epic was not created.' };
+    }
+    epic = createdEpic;
+    keyOf = new Map();
+    current = new Map();
   }
-  const [epic] = await jira.createIssues([
-    { project, typeId: epicType.id, summary: seedEpicSummary, description: adfOf(seedEpicDescription), priority: null, parent: null },
-  ]);
-  if (epic === undefined) {
-    return { kind: 'failed', message: 'The epic was not created.' };
+  if (toCreate.length > 0) {
+    const keys = await jira.createIssues(
+      toCreate.map((seed) => ({
+        project,
+        typeId: typeFor(types, seed.type)?.id ?? epicType.id,
+        summary: seed.summary,
+        description: adfOf(seed.description),
+        priority: seed.priority,
+        parent: epic,
+      })),
+    );
+    toCreate.forEach((seed, index) => {
+      const key = keys[index];
+      if (key !== undefined) {
+        keyOf.set(seed.ref, key);
+      }
+    });
   }
-  const keys = await jira.createIssues(
-    seedTickets.map((seed) => ({
-      project,
-      typeId: typeFor(types, seed.type)?.id ?? epicType.id,
-      summary: seed.summary,
-      description: adfOf(seed.description),
-      priority: seed.priority,
-      parent: epic,
-    })),
-  );
-  const keyOf = new Map(seedTickets.flatMap((seed, index) => {
-    const key = keys[index];
-    return key === undefined ? [] : [[seed.ref, key] as const];
-  }));
-  await finish(jira, store, keyOf, new Map(), today);
-  return { kind: 'seeded', epic, count: keys.length };
+  await finish(jira, store, keyOf, current, today);
+  return { kind: 'seeded', epic, count: keyOf.size };
 };

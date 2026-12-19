@@ -59,6 +59,24 @@ describe('the demo seed', () => {
     expect((await new KvsStore(kv).demoAges()).size).toBe(seedTickets.length);
   });
 
+  it('creates only missing children when resuming a partially created seed epic', async () => {
+    const jira = new FakeJira();
+    const store = new KvsStore(memoryKeyValue());
+    const [epic] = await jira.createIssues([{ project: 'TD', typeId: '10000', summary: 'Tech Debt', description: null, priority: null, parent: null }]);
+    if (epic === undefined) {
+      throw new Error('missing epic');
+    }
+    const firstSeed = seedTickets[0];
+    if (firstSeed === undefined) {
+      throw new Error('missing seed ticket');
+    }
+    await jira.createIssues([{ project: 'TD', typeId: '10002', summary: firstSeed.summary, description: null, priority: null, parent: epic }]);
+    const result = await seedBacklog(jira, store, 'TD', dayOf(2026, 12, 15));
+    expect(result).toEqual({ kind: 'seeded', epic, count: seedTickets.length });
+    const children = [...jira.issuesByKey.values()].filter((each) => each.parent === epic);
+    expect(children).toHaveLength(seedTickets.length);
+  });
+
   it('builds a cart of every open ticket, with rule reasons only when the demo ages apply', async () => {
     const aged = await cartOf(true);
     expect(aged.cart?.items).toHaveLength(16);

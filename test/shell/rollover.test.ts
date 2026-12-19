@@ -1,4 +1,7 @@
 import { noDemoAges } from '../../src/core/seed';
+import { judge, maxContextTickets, selectContext } from '../../src/shell/llm';
+import { executePlan } from '../../src/shell/execute';
+import { q4 } from '../core/fixtures';
 import { describe, expect, it } from 'vitest';
 import { plainText } from '../../src/core/adf';
 import { dayOf, isoOfDay } from '../../src/core/period';
@@ -168,6 +171,61 @@ describe('runRollover', () => {
     expect(item?.reasons).toEqual(
       expect.arrayContaining([{ letter: 'E', source: 'agent', evidence: 'Tracked in PAY-42.', at: key('PAY-42') }]),
     );
+  });
+
+  it('keeps moved tickets in the Weeding Report when a close fails partway through moves', async () => {
+    const { jira, store, deps } = await setup();
+    await runRollover(deps, seriesId, periodEnds);
+    const originalMove = jira.setParent.bind(jira);
+    let moved = 0;
+    jira.setParent = async (issue, parent) => {
+      moved += 1;
+      if (moved === 2) {
+        throw new Error('interrupted');
+      }
+      await originalMove(issue, parent);
+    };
+    expect(await runRollover(deps, seriesId, windowCloses)).toMatchObject({ result: 'failed' });
+    jira.setParent = originalMove;
+    expect(await runRollover(deps, seriesId, windowCloses)).toMatchObject({ result: 'done' });
+    const stored = await store.loadReport(seriesId, q4);
+    expect(stored?.report.rolledOver.map((each) => each.key)).toEqual(['TD-1', 'TD-2', 'TD-3']);
+    const reportComment = jira.comments.at(-1);
+    expect(reportComment && plainText(reportComment.body)).toContain('Rolled over 3');
+  });
+
+  it('does not duplicate issue links when retrying after close fails', async () => {
+    const { jira, store, deps } = await setup();
+    await runRollover(deps, seriesId, periodEnds);
+    const series = await loaded(store);
+    const ops = [
+      { kind: 'link-issues' as const, link: 'duplicate' as const, from: key('TD-2'), to: key('TD-3') },
+      { kind: 'close-ticket' as const, issue: key('TD-2'), reason: { letter: 'S' as const, source: 'agent' as const, evidence: 'dup', by: key('TD-3') } },
+    ];
+    jira.noDoneTransition.add(key('TD-2'));
+    expect(await executePlan({ jira, store, todayIso: isoOfDay(periodEnds), journal: 'apply:test', notice: false }, series, ops)).toMatchObject({ kind: 'failed' });
+    jira.noDoneTransition.delete(key('TD-2'));
+    expect(await executePlan({ jira, store, todayIso: isoOfDay(periodEnds), journal: 'apply:test', notice: false }, series, ops)).toMatchObject({ kind: 'done' });
+    expect(jira.links.filter((link) => link.kind === 'duplicate' && link.from === key('TD-2'))).toHaveLength(1);
+  });
+
+  it('caps and prioritizes LLM context tickets for large epics', async () => {
+    const batch = [child({ key: key('TD-1'), summary: 'Webhook retry worker', links: [key('TD-90')] })];
+    const pool = Array.from({ length: 120 }, (_, index) =>
+      child({
+        key: key(`TD-${String(index + 10)}`),
+        summary: index === 80 ? 'Unrelated summary' : index === 50 ? 'Webhook retry queue' : `Ticket ${String(index)}`,
+        description: 'x'.repeat(1200),
+      }),
+    );
+    const selected = selectContext(batch, pool);
+    expect(selected).toHaveLength(maxContextTickets);
+    expect(selected[0]?.key).toBe('TD-90');
+    expect(selected[1]?.key).toBe('TD-60');
+    expect(selected[0]?.description.length).toBeLessThanOrEqual(300);
+    const llm = fixedLlm('{"tickets":[]}');
+    await judge(llm, batch, pool);
+    expect(llm.calls).toHaveLength(1);
   });
 
   it('rejects stored records that fail validation', async () => {

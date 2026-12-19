@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { doc, mention, paragraph, text } from '../core/adf';
+import { doc, mention, paragraph, text, type AdfDoc } from '../core/adf';
 import { periodRecord, type PeriodRecord, type PlanOp, type RolloverCount, type SeriesRecord } from '../core/record';
+import { reportAdf } from '../core/report';
 import { assertNever, type IssueKey, type PeriodIndex } from '../core/types';
 import { projectKeyOf } from './mapping';
 import { showPanelOn } from './panel';
@@ -48,7 +49,7 @@ const noDoneTransition = (reporter: string) =>
 const failureNotice = (reporter: string, code: string) =>
   doc(paragraph(mention(reporter), text(` Rolling Epics couldn't finish this rollover (${code}). It retries on the next daily run.`)));
 
-type Step = { readonly series: StoredSeries; readonly journal: Set<string> };
+type Step = { readonly series: StoredSeries; readonly journal: Set<string>; readonly reportBodies: Map<IssueKey, AdfDoc> };
 
 const once = async (deps: ExecuteDeps, step: Step, key: string, action: () => Promise<void>): Promise<void> => {
   if (step.journal.has(key)) {
@@ -85,19 +86,22 @@ const run = async (deps: ExecuteDeps, step: Step, op: PlanOp): Promise<StoredSer
       });
     }
     case 'link-epics':
-      await jira.link('relates', epicOf(record, op.earlier), epicOf(record, op.later));
+      await once(deps, step, opKey(op), () => jira.link('relates', epicOf(record, op.earlier), epicOf(record, op.later)));
       return save(withPeriod(record, op.earlier, (each) => ({ ...each, chained: true })));
     case 'store-cart':
       await store.saveCart(series.id, op.cart);
       return save(withPeriod(record, op.cart.period, (each) => ({ ...each, cart: op.cart })));
-    case 'comment':
-      await once(deps, step, opKey(op), () => jira.comment(op.issue, op.body));
+    case 'comment': {
+      const body = op.purpose === 'report' ? (step.reportBodies.get(op.issue) ?? op.body) : op.body;
+      const key = op.purpose === 'report' ? `report-comment:${op.issue}` : opKey(op);
+      await once(deps, step, key, () => jira.comment(op.issue, body));
       return series;
+    }
     case 'add-label':
-      await jira.addLabel(op.issue, op.label);
+      await once(deps, step, opKey(op), () => jira.addLabel(op.issue, op.label));
       return series;
     case 'link-issues':
-      await jira.link(op.link, op.from, op.to);
+      await once(deps, step, opKey(op), () => jira.link(op.link, op.from, op.to));
       return series;
     case 'move':
       await jira.setParent(op.issue, epicOf(record, op.to));
@@ -119,9 +123,16 @@ const run = async (deps: ExecuteDeps, step: Step, op: PlanOp): Promise<StoredSer
     }
     case 'record-decision':
       return save(withPeriod(record, op.period, (each) => ({ ...each, decisions: [...each.decisions, op.decision] })));
-    case 'store-report':
-      await store.saveReport(series.id, { report: op.report, restored: [] });
+    case 'store-report': {
+      const existing = await store.loadReport(series.id, op.report.period);
+      if (existing === null) {
+        await store.saveReport(series.id, { report: op.report, restored: [] });
+        step.reportBodies.set(op.report.epic, reportAdf(op.report, series.siteUrl));
+      } else {
+        step.reportBodies.set(existing.report.epic, reportAdf(existing.report, series.siteUrl));
+      }
       return series;
+    }
     case 'mark':
       return save(withPeriod(record, op.period, (each) => ({ ...each, milestones: [...each.milestones, op.milestone] })));
     default:
@@ -130,7 +141,7 @@ const run = async (deps: ExecuteDeps, step: Step, op: PlanOp): Promise<StoredSer
 };
 
 export const executePlan = async (deps: ExecuteDeps, initial: StoredSeries, ops: readonly PlanOp[]): Promise<ExecuteResult> => {
-  const step: Step = { series: initial, journal: new Set(await deps.store.journal(deps.journal)) };
+  const step: Step = { series: initial, journal: new Set(await deps.store.journal(deps.journal)), reportBodies: new Map() };
   let series = initial;
   for (const op of ops) {
     try {

@@ -113,9 +113,9 @@ const closeOps = (
           .filter((child) => child.parent === period.epic && child.bucket !== 'done')
           .map((child): PlanOp => ({ kind: 'move', issue: child.key, from: period.period, to: next }));
   return [
+    { kind: 'store-report', report },
     ...moves,
     { kind: 'close-epic', period: period.period },
-    { kind: 'store-report', report },
     { kind: 'comment', issue: period.epic, purpose: 'report', body: reportAdf(report, snapshot.siteUrl) },
     { kind: 'mark', period: period.period, milestone: 'closed' },
   ];

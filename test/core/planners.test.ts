@@ -64,12 +64,12 @@ describe('rollover at period end', () => {
       'store-cart',
       'comment',
       'mark',
+      'store-report',
       'move',
       'move',
       'move',
       'move',
       'close-epic',
-      'store-report',
       'comment',
       'mark',
     ]);
@@ -180,7 +180,7 @@ describe('window close and the Weeding Report', () => {
     const applied = simulate(opened, decided.kind === 'planned' ? decided.ops : []);
     const closing = advance(applied, dayOf(2027, 1, 15));
     const ops = planRollover(closing);
-    expect(kinds(ops)).toEqual(['move', 'move', 'close-epic', 'store-report', 'comment', 'mark']);
+    expect(kinds(ops)).toEqual(['store-report', 'move', 'move', 'close-epic', 'comment', 'mark']);
     const report = ops[4];
     expect(report?.kind === 'comment' ? plainText(report.body) : '').toBe(
       [
@@ -210,7 +210,7 @@ describe('window close and the Weeding Report', () => {
   it('leaves open work in place when the series has ended', () => {
     const record = seriesRecord({ kind: 'after', periods: 1 as PositiveInt });
     const ops = planRollover(snapshot(dayOf(2027, 1, 20), children, record));
-    expect(kinds(ops)).toEqual(['store-cart', 'comment', 'mark', 'close-epic', 'store-report', 'comment', 'mark']);
+    expect(kinds(ops)).toEqual(['store-cart', 'comment', 'mark', 'store-report', 'close-epic', 'comment', 'mark']);
     const period = periodRecord(simulate(snapshot(dayOf(2027, 1, 20), children, record), ops.slice(0, 1)).record, q4);
     if (period === undefined) {
       throw new Error('missing period');

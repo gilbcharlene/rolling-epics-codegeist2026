@@ -218,4 +218,38 @@ describe('history and restore', () => {
     expect(await restoreTicket(deps(utc(2027, 1, 20)), series, q4, key('TD-2'), 'approver-1')).toMatchObject({ kind: 'failed' });
     expect((await store.loadReport(epicKey, q4))?.restored).toEqual([]);
   });
+
+  it('does not duplicate the restore comment when retrying after saving the report fails', async () => {
+    const { jira, store, deps } = await closedWithWeedSetup();
+    const series = await store.load(epicKey);
+    if (series === null) {
+      throw new Error('missing series');
+    }
+    const originalSave = store.saveReport.bind(store);
+    let failed = false;
+    store.saveReport = async (id, stored) => {
+      if (!failed) {
+        failed = true;
+        throw new Error('kvs down');
+      }
+      await originalSave(id, stored);
+    };
+    const now = deps(utc(2027, 1, 20));
+    expect(await restoreTicket(now, series, q4, key('TD-2'), 'approver-1')).toMatchObject({ kind: 'failed' });
+    expect(await restoreTicket(now, series, q4, key('TD-2'), 'approver-1')).toEqual({ kind: 'restored', target: 'Tech Debt — Q1 2027' });
+    const restoreComments = jira.comments.filter((each) => each.issue === key('TD-2') && plainText(each.body).includes('Restored from'));
+    expect(restoreComments).toHaveLength(1);
+  });
+
+  it('keeps byReason aligned with visible weeded tickets', async () => {
+    const { jira, store, deps } = await closedWithWeedSetup();
+    const series = await store.load(epicKey);
+    if (series === null) {
+      throw new Error('missing series');
+    }
+    jira.hidden.add(key('TD-2'));
+    const detail = await seriesDetail(deps(utc(2027, 1, 20)), series);
+    expect(detail.periods[0]?.report?.weeded).toEqual([]);
+    expect(detail.periods[0]?.report?.byReason).toEqual([]);
+  });
 });
